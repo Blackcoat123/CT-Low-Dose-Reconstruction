@@ -1,0 +1,8 @@
+name: myenv
+channels:
+  - https://repo.anaconda.com/pkgs/main
+  - https://repo.anaconda.com/pkgs/r
+  - defaults
+dependencies:
+  - python=3.10
+prefix: /DATA/grp9/conda_envs/myenv

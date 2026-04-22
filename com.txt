@@ -1,0 +1,148 @@
+Train DA-CLIP
+--------------
+/DATA/grp9/miniconda3/envs/fd/bin/python trainClip.py \
+  --backbone RN50 \
+  --epochs 5 \
+  --batch-size 16 \
+  --learning-rate 1e-4
+
+
+Train DA-CLIP with explicit safe startup logging
+-----------------------------------------------
+/DATA/grp9/miniconda3/envs/fd/bin/python trainClip.py \
+  --backbone RN50 \
+  --epochs 5 \
+  --batch-size 16 \
+  --learning-rate 1e-4 \
+  --num-workers 0 \
+  --log-interval 50
+
+
+Test DACLIP.py by loading best_model.pth and printing score, Ea, and Ed
+-----------------------------------------------------------------------
+/DATA/grp9/miniconda3/envs/fd/bin/python - <<'PY'
+import json
+from pathlib import Path
+import numpy as np
+import torch
+
+from src.DACLIP import CLIPIQA
+from trainClip import normalize_ct_slice, to_clip_tensor
+
+checkpoint = Path('checkpoints/daclip_clip_train/best_model.pth')
+paths = [
+    Path('mayo_dataset/abdomen/L004/HDCT_npy/slice_0000.npy'),
+    Path('mayo_dataset/abdomen/L004/5%/slice_0000.npy'),
+]
+
+device = torch.device('cpu')
+model = CLIPIQA(model_type='clipiqa+', backbone='ViT-B/16', pretrained=False)
+state = torch.load(checkpoint, map_location=device)
+model.load_state_dict(state, strict=True)
+model.to(device)
+model.eval()
+
+with torch.no_grad():
+    for path in paths:
+        arr = np.load(path).astype(np.float32)
+        arr = normalize_ct_slice(arr)
+        x = to_clip_tensor(arr, 224).unsqueeze(0).to(device)
+        score, ea, ed = model(x)
+        print(f'path: {path}')
+        print(f'score: {float(score.squeeze().cpu())}')
+        print(f'Ea shape: {tuple(ea.shape)}')
+        print(f'Ed shape: {tuple(ed.shape)}')
+        print('Ea first 32 values:')
+        print(ea.squeeze(0).cpu().tolist()[:32])
+        print('Ed first 32 values:')
+        print(ed.squeeze(0).cpu().tolist()[:32])
+        print('-' * 80)
+PY
+
+
+Save full Ea and Ed vectors to JSON
+----------------------------------
+/DATA/grp9/miniconda3/envs/fd/bin/python - <<'PY'
+import json
+from pathlib import Path
+import numpy as np
+import torch
+
+from src.DACLIP import CLIPIQA
+from trainClip import normalize_ct_slice, to_clip_tensor
+
+checkpoint = Path('checkpoints/daclip_clip_train/best_model.pth')
+outfile = Path('checkpoints/daclip_clip_train/sample_embeddings.json')
+paths = [
+    Path('mayo_dataset/abdomen/L004/HDCT_npy/slice_0000.npy'),
+    Path('mayo_dataset/abdomen/L004/5%/slice_0000.npy'),
+]
+
+device = torch.device('cpu')
+model = CLIPIQA(model_type='clipiqa+', backbone='ViT-B/16', pretrained=False)
+state = torch.load(checkpoint, map_location=device)
+model.load_state_dict(state, strict=True)
+model.to(device)
+model.eval()
+
+results = []
+with torch.no_grad():
+    for path in paths:
+        arr = np.load(path).astype(np.float32)
+        arr = normalize_ct_slice(arr)
+        x = to_clip_tensor(arr, 224).unsqueeze(0).to(device)
+        score, ea, ed = model(x)
+        results.append({
+            'path': str(path),
+            'score': float(score.squeeze().cpu()),
+            'ea_shape': list(ea.shape),
+            'ed_shape': list(ed.shape),
+            'ea': ea.squeeze(0).cpu().tolist(),
+            'ed': ed.squeeze(0).cpu().tolist(),
+        })
+
+outfile.write_text(json.dumps(results, indent=2))
+print(outfile)
+PY
+
+
+Professional full training on the complete dataset for NVIDIA RTX A5000 24GB
+----------------------------------------------------------------------------
+CUDA_VISIBLE_DEVICES=0 /DATA/grp9/miniconda3/envs/fd/bin/python trainClip.py \
+  --backbone RN50 \
+  --output-dir checkpoints/daclip_clip_train_full_a5000 \
+  --epochs 60 \
+  --batch-size 64 \
+  --learning-rate 1e-4 \
+  --weight-decay 1e-4 \
+  --lambda-contrastive 0.3 \
+  --temperature 0.07 \
+  --slice-stride 1 \
+  --num-workers 8 \
+  --prefetch-factor 4 \
+  --save-every 5 \
+  --log-interval 100 \
+  --warmup-epochs 5 \
+  --min-lr-scale 0.1 \
+  --max-grad-norm 1.0
+
+
+If GPU memory is still not close to full, try this larger batch
+---------------------------------------------------------------
+CUDA_VISIBLE_DEVICES=0 /DATA/grp9/miniconda3/envs/fd/bin/python trainClip.py \
+  --backbone RN50 \
+  --output-dir checkpoints/daclip_clip_train_full_a5000_bs80 \
+  --epochs 60 \
+  --batch-size 80 \
+  --learning-rate 1e-4 \
+  --weight-decay 1e-4 \
+  --lambda-contrastive 0.3 \
+  --temperature 0.07 \
+  --slice-stride 1 \
+  --num-workers 8 \
+  --prefetch-factor 4 \
+  --save-every 5 \
+  --log-interval 100 \
+  --warmup-epochs 5 \
+  --min-lr-scale 0.1 \
+  --max-grad-norm 1.0

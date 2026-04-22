@@ -1,0 +1,28 @@
+=== CT / NPY DEBUG REPORT ===
+
+shape: (512, 512)
+dtype: float32
+min: -1185.802368
+max: 1774.655762
+mean: -621.724060
+std: 470.492950
+p01: -1052.998115
+p05: -1007.928345
+p50: -873.816071
+p95: 204.974346
+p99: 362.838653
+below_min_pct(-1000.0): 6.1253%
+above_max_pct(2000.0): 0.0000%
+
+=== DIAGNOSIS ===
+min=-1185.802, max=1774.656, p01=-1052.998, p99=362.839
+window=[-1000.0, 2000.0]
+HU-like data. Outside window: below=6.13%, above=0.00%
+
+=== PREPROCESSING VARIANTS TO TRY ===
+1) raw -> display
+2) clamp [-1000.0,2000.0] -> display
+3) window_norm [-1000.0,2000.0]
+4) percentile_norm [0.5,99.5]
+5) minmax over whole array
+6) zscore -> display
