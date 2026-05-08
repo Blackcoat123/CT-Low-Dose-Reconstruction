@@ -1,0 +1,31 @@
+# Python/runtime caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Local Codex/session files
+.codex
+
+# Large datasets and archives
+mayo_dataset/
+mayo_dataset_new/
+*.zip
+
+# Model weights, checkpoints, and experiment outputs
+checkpoints/
+pretrain_output*/
+*.pt
+*.pth
+
+# Generated diagnostics and visualizations
+pretrain_visualizations*/
+dose_separability/
+data/debug_out/
+*.png
+*.npy
+
+# Local scratch notes
+a.txt
+com.txt
+test.ipynb
