@@ -1,0 +1,84 @@
+# ============================================
+# Block EVERYTHING by default, then whitelist
+# ============================================
+*
+
+# --- Whitelist Python files ---
+!*.py
+
+# --- Whitelist shell scripts ---
+!*.sh
+
+# --- Whitelist config/docs ---
+!*.yml
+!*.yaml
+!*.md
+!.gitignore
+
+# --- Whitelist directories (needed for git to traverse) ---
+!src/
+!data/
+!datasets/
+!datasets/generation/
+!visualization_code/
+!simulation_code/
+!docs/
+
+# ============================================
+# Always ignore these, even if whitelisted above
+# ============================================
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Large data / model files
+*.pt
+*.pth
+*.npy
+*.npz
+*.zip
+*.tar
+*.tar.gz
+*.h5
+*.hdf5
+
+# Checkpoints and output directories
+checkpoints/
+pretrain_output*/
+eval_results/
+pretrain_output_balanced*/
+
+# Logs and error files
+*.log
+*.err
+
+# Images
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Misc
+*.orig
+a.txt
+com.txt
+test.ipynb
+.codex
+.claude/
+.agents/
