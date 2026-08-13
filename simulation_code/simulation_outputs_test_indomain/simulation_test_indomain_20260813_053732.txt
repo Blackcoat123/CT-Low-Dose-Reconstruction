@@ -1,0 +1,329 @@
+========================================================================
+  IN-DOMAIN TEST DOSE SIMULATION — START
+========================================================================
+Log file: /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/simulation_outputs_test_indomain/simulation_test_indomain_20260813_053732.txt
+
+========================================================================
+  IN-DOMAIN TEST SIMULATION — OFF-GRID DOSE LEVELS
+========================================================================
+HDCT root  : /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/HDCT
+LDCT root  : /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT  (real 25% anchor)
+Output root: /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain
+Patients (10): {'lungs': ['C267', 'C268', 'C280', 'C295', 'C296'], 'abdomen': ['L248', 'L266', 'L273', 'L277', 'L299']}
+Test doses : ['66%', '33%', '11%', '3%']
+Training grid (excluded): ['5%', '10%', '15%', '20%', '25%', '30%', '35%', '40%', '45%', '50%', '55%', '60%', '65%', '70%', '75%', '80%', '85%', '90%', '95%', '100%']
+✅ No test dose collides with the training grid.
+
+
+────────────────────────────────────────────────────────────
+  ANATOMY: LUNGS  (5 patients)
+────────────────────────────────────────────────────────────
+
+[lungs] Processing C267...
+  Loading 333 paired slices...
+   [lungs] Noise calibration: σ_total@25%=340.375 HU, σ_electronic=2.500 HU, K_quantum=28962.263, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=2.500 HU, PSNR@25%=83.583 dB
+
+  Validation for C267 (lungs), slice 166/332
+    Anchor @25% (vs real LDCT): PSNR=83.583 dB, SSIM=1.0000, σ_real=300.088, σ_sim=300.082 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |   38.749 |   38.746 |    0.01 |     40.481 |    0.9560 |        1
+       33% |  212.788 |  212.752 |    0.02 |     25.688 |    0.4745 |        1
+       11% |  461.816 |  439.884 |    4.75 |     19.370 |    0.2140 |        1
+        3% |  884.300 |  740.112 |   16.31 |     14.763 |    0.0943 |        1
+    Monotonic σ increase as dose falls: ✅ PASS (38.75 < 212.75 < 439.88 < 740.11)
+  Simulating 333 slices × 4 test doses...
+    Saved 25/333 slices
+    Saved 50/333 slices
+    Saved 75/333 slices
+    Saved 100/333 slices
+    Saved 125/333 slices
+    Saved 150/333 slices
+    Saved 175/333 slices
+    Saved 200/333 slices
+    Saved 225/333 slices
+    Saved 250/333 slices
+    Saved 275/333 slices
+    Saved 300/333 slices
+    Saved 325/333 slices
+    Saved 333/333 slices
+  ✅ 333 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/lungs/C267
+
+[lungs] Processing C268...
+  Loading 370 paired slices...
+   [lungs] Noise calibration: σ_total@25%=177.298 HU, σ_electronic=2.500 HU, K_quantum=7857.124, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=2.500 HU, PSNR@25%=83.866 dB
+
+  Validation for C268 (lungs), slice 185/369
+    Anchor @25% (vs real LDCT): PSNR=83.866 dB, SSIM=1.0000, σ_real=182.263, σ_sim=182.251 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |   20.187 |   20.169 |    0.09 |     46.151 |    0.9866 |        1
+       33% |  110.845 |  110.638 |    0.19 |     31.366 |    0.7396 |        1
+       11% |  240.548 |  231.613 |    3.71 |     24.930 |    0.4577 |        0
+        3% |  460.596 |  412.405 |   10.46 |     19.856 |    0.2474 |        1
+    Monotonic σ increase as dose falls: ✅ PASS (20.17 < 110.64 < 231.61 < 412.41)
+  Simulating 370 slices × 4 test doses...
+    Saved 25/370 slices
+    Saved 50/370 slices
+    Saved 75/370 slices
+    Saved 100/370 slices
+    Saved 125/370 slices
+    Saved 150/370 slices
+    Saved 175/370 slices
+    Saved 200/370 slices
+    Saved 225/370 slices
+    Saved 250/370 slices
+    Saved 275/370 slices
+    Saved 300/370 slices
+    Saved 325/370 slices
+    Saved 350/370 slices
+    Saved 370/370 slices
+  ✅ 370 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/lungs/C268
+
+[lungs] Processing C280...
+  Loading 369 paired slices...
+   [lungs] Noise calibration: σ_total@25%=363.884 HU, σ_electronic=2.500 HU, K_quantum=33101.303, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=2.500 HU, PSNR@25%=83.646 dB
+
+  Validation for C280 (lungs), slice 184/368
+    Anchor @25% (vs real LDCT): PSNR=83.646 dB, SSIM=1.0000, σ_real=317.753, σ_sim=317.745 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |   41.425 |   41.419 |    0.01 |     39.901 |    0.9555 |        1
+       33% |  227.485 |  227.414 |    0.03 |     25.109 |    0.4712 |        1
+       11% |  493.713 |  465.029 |    5.81 |     18.882 |    0.2080 |        1
+        3% |  945.379 |  775.927 |   17.92 |     14.330 |    0.0845 |        1
+    Monotonic σ increase as dose falls: ✅ PASS (41.42 < 227.41 < 465.03 < 775.93)
+  Simulating 369 slices × 4 test doses...
+    Saved 25/369 slices
+    Saved 50/369 slices
+    Saved 75/369 slices
+    Saved 100/369 slices
+    Saved 125/369 slices
+    Saved 150/369 slices
+    Saved 175/369 slices
+    Saved 200/369 slices
+    Saved 225/369 slices
+    Saved 250/369 slices
+    Saved 275/369 slices
+    Saved 300/369 slices
+    Saved 325/369 slices
+    Saved 350/369 slices
+    Saved 369/369 slices
+  ✅ 369 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/lungs/C280
+
+[lungs] Processing C295...
+  Loading 303 paired slices...
+   [lungs] Noise calibration: σ_total@25%=167.252 HU, σ_electronic=2.500 HU, K_quantum=6991.758, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=2.500 HU, PSNR@25%=83.674 dB
+
+  Validation for C295 (lungs), slice 151/302
+    Anchor @25% (vs real LDCT): PSNR=83.674 dB, SSIM=1.0000, σ_real=193.865, σ_sim=193.858 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |   19.044 |   19.039 |    0.03 |     46.652 |    0.9883 |       19
+       33% |  104.565 |  104.525 |    0.04 |     31.861 |    0.7538 |       19
+       11% |  226.916 |  223.713 |    1.41 |     25.248 |    0.4440 |       19
+        3% |  434.492 |  407.133 |    6.30 |     20.025 |    0.2273 |        1
+    Monotonic σ increase as dose falls: ✅ PASS (19.04 < 104.52 < 223.71 < 407.13)
+  Simulating 303 slices × 4 test doses...
+    Saved 25/303 slices
+    Saved 50/303 slices
+    Saved 75/303 slices
+    Saved 100/303 slices
+    Saved 125/303 slices
+    Saved 150/303 slices
+    Saved 175/303 slices
+    Saved 200/303 slices
+    Saved 225/303 slices
+    Saved 250/303 slices
+    Saved 275/303 slices
+    Saved 300/303 slices
+    Saved 303/303 slices
+  ✅ 303 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/lungs/C295
+
+[lungs] Processing C296...
+  Loading 329 paired slices...
+   [lungs] Noise calibration: σ_total@25%=224.446 HU, σ_electronic=2.500 HU, K_quantum=12592.421, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=2.500 HU, PSNR@25%=83.757 dB
+
+  Validation for C296 (lungs), slice 164/328
+    Anchor @25% (vs real LDCT): PSNR=83.757 dB, SSIM=1.0000, σ_real=188.579, σ_sim=188.569 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |   25.553 |   25.534 |    0.08 |     44.102 |    0.9769 |        1
+       33% |  140.317 |  140.046 |    0.19 |     29.319 |    0.6165 |        1
+       11% |  304.520 |  291.689 |    4.21 |     22.925 |    0.3231 |        1
+        3% |  583.097 |  512.663 |   12.08 |     17.955 |    0.1595 |        1
+    Monotonic σ increase as dose falls: ✅ PASS (25.53 < 140.05 < 291.69 < 512.66)
+  Simulating 329 slices × 4 test doses...
+    Saved 25/329 slices
+    Saved 50/329 slices
+    Saved 75/329 slices
+    Saved 100/329 slices
+    Saved 125/329 slices
+    Saved 150/329 slices
+    Saved 175/329 slices
+    Saved 200/329 slices
+    Saved 225/329 slices
+    Saved 250/329 slices
+    Saved 275/329 slices
+    Saved 300/329 slices
+    Saved 325/329 slices
+    Saved 329/329 slices
+  ✅ 329 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/lungs/C296
+
+────────────────────────────────────────────────────────────
+  ANATOMY: ABDOMEN  (5 patients)
+────────────────────────────────────────────────────────────
+
+[abdomen] Processing L248...
+  Loading 167 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=17.744 HU, σ_electronic=1.065 HU, K_quantum=78.429, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.065 HU, PSNR@25%=87.177 dB
+
+  Validation for L248 (abdomen), slice 83/166
+    Anchor @25% (vs real LDCT): PSNR=87.177 dB, SSIM=1.0000, σ_real=16.312, σ_sim=16.311 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |    5.672 |    5.673 |    0.02 |     57.168 |    0.9981 |        9
+       33% |   12.859 |   12.852 |    0.05 |     50.066 |    0.9903 |       10
+       11% |   24.055 |   23.815 |    1.00 |     44.708 |    0.9680 |       10
+        3% |   46.030 |   44.719 |    2.85 |     39.230 |    0.8998 |        9
+    Monotonic σ increase as dose falls: ✅ PASS (5.67 < 12.85 < 23.81 < 44.72)
+  Simulating 167 slices × 4 test doses...
+    Saved 25/167 slices
+    Saved 50/167 slices
+    Saved 75/167 slices
+    Saved 100/167 slices
+    Saved 125/167 slices
+    Saved 150/167 slices
+    Saved 167/167 slices
+  ✅ 167 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/abdomen/L248
+
+[abdomen] Processing L266...
+  Loading 175 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=25.417 HU, σ_electronic=1.525 HU, K_quantum=160.928, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.525 HU, PSNR@25%=87.640 dB
+
+  Validation for L266 (abdomen), slice 87/174
+    Anchor @25% (vs real LDCT): PSNR=87.640 dB, SSIM=1.0000, σ_real=27.740, σ_sim=27.741 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |    8.125 |    8.117 |    0.10 |     54.057 |    0.9961 |       12
+       33% |   18.420 |   18.407 |    0.07 |     46.945 |    0.9806 |        0
+       11% |   34.458 |   34.453 |    0.01 |     41.500 |    0.9377 |        0
+        3% |   65.935 |   65.817 |    0.18 |     35.878 |    0.8225 |        1
+    Monotonic σ increase as dose falls: ✅ PASS (8.12 < 18.41 < 34.45 < 65.82)
+  Simulating 175 slices × 4 test doses...
+    Saved 25/175 slices
+    Saved 50/175 slices
+    Saved 75/175 slices
+    Saved 100/175 slices
+    Saved 125/175 slices
+    Saved 150/175 slices
+    Saved 175/175 slices
+  ✅ 175 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/abdomen/L266
+
+[abdomen] Processing L273...
+  Loading 165 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=14.090 HU, σ_electronic=0.845 HU, K_quantum=49.451, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=0.845 HU, PSNR@25%=87.145 dB
+
+  Validation for L273 (abdomen), slice 82/164
+    Anchor @25% (vs real LDCT): PSNR=87.145 dB, SSIM=1.0000, σ_real=13.867, σ_sim=13.868 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |    4.504 |    4.504 |    0.01 |     59.174 |    0.9988 |        9
+       33% |   10.211 |   10.214 |    0.03 |     52.061 |    0.9939 |        8
+       11% |   19.101 |   19.069 |    0.17 |     46.639 |    0.9791 |       10
+        3% |   36.550 |   36.173 |    1.03 |     41.077 |    0.9309 |        8
+    Monotonic σ increase as dose falls: ✅ PASS (4.50 < 10.21 < 19.07 < 36.17)
+  Simulating 165 slices × 4 test doses...
+    Saved 25/165 slices
+    Saved 50/165 slices
+    Saved 75/165 slices
+    Saved 100/165 slices
+    Saved 125/165 slices
+    Saved 150/165 slices
+    Saved 165/165 slices
+  ✅ 165 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/abdomen/L273
+
+[abdomen] Processing L277...
+  Loading 214 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=22.434 HU, σ_electronic=1.346 HU, K_quantum=125.369, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.346 HU, PSNR@25%=87.180 dB
+
+  Validation for L277 (abdomen), slice 107/213
+    Anchor @25% (vs real LDCT): PSNR=87.180 dB, SSIM=1.0000, σ_real=20.675, σ_sim=20.675 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |    7.171 |    7.171 |    0.01 |     55.134 |    0.9972 |        9
+       33% |   16.258 |   16.258 |    0.00 |     48.024 |    0.9857 |        9
+       11% |   30.414 |   30.222 |    0.63 |     42.639 |    0.9528 |        9
+        3% |   58.196 |   56.874 |    2.27 |     37.144 |    0.8582 |        9
+    Monotonic σ increase as dose falls: ✅ PASS (7.17 < 16.26 < 30.22 < 56.87)
+  Simulating 214 slices × 4 test doses...
+    Saved 25/214 slices
+    Saved 50/214 slices
+    Saved 75/214 slices
+    Saved 100/214 slices
+    Saved 125/214 slices
+    Saved 150/214 slices
+    Saved 175/214 slices
+    Saved 200/214 slices
+    Saved 214/214 slices
+  ✅ 214 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/abdomen/L277
+
+[abdomen] Processing L299...
+  Loading 155 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=19.605 HU, σ_electronic=1.176 HU, K_quantum=95.742, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.176 HU, PSNR@25%=87.151 dB
+
+  Validation for L299 (abdomen), slice 77/154
+    Anchor @25% (vs real LDCT): PSNR=87.151 dB, SSIM=1.0000, σ_real=19.578, σ_sim=19.579 HU
+      Dose |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT | NPS peak
+    --------------------------------------------------------------------------
+       66% |    6.267 |    6.268 |    0.01 |     56.303 |    0.9977 |        8
+       33% |   14.208 |   14.212 |    0.03 |     49.192 |    0.9882 |       10
+       11% |   26.578 |   26.523 |    0.21 |     43.773 |    0.9604 |        9
+        3% |   50.857 |   50.390 |    0.92 |     38.197 |    0.8749 |        8
+    Monotonic σ increase as dose falls: ✅ PASS (6.27 < 14.21 < 26.52 < 50.39)
+  Simulating 155 slices × 4 test doses...
+    Saved 25/155 slices
+    Saved 50/155 slices
+    Saved 75/155 slices
+    Saved 100/155 slices
+    Saved 125/155 slices
+    Saved 150/155 slices
+    Saved 155/155 slices
+  ✅ 155 slices × 4 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/abdomen/L299
+────────────────────────────────────────────────────────────────────────
+  CROSS-PATIENT SUMMARY — IN-DOMAIN TEST SET
+────────────────────────────────────────────────────────────────────────
+   Patient |  Anatomy |  PSNR@25 |  SSIM@25 |     σ@66% |     σ@33% |     σ@11% |      σ@3%
+  -----------------------------------------------------------------------------------------
+      C267 |    lungs |   83.583 |   1.0000 |    38.746 |   212.752 |   439.884 |   740.112
+      C268 |    lungs |   83.866 |   1.0000 |    20.169 |   110.638 |   231.613 |   412.405
+      C280 |    lungs |   83.646 |   1.0000 |    41.419 |   227.414 |   465.029 |   775.927
+      C295 |    lungs |   83.674 |   1.0000 |    19.039 |   104.525 |   223.713 |   407.133
+      C296 |    lungs |   83.757 |   1.0000 |    25.534 |   140.046 |   291.689 |   512.663
+      L248 |  abdomen |   87.177 |   1.0000 |     5.673 |    12.852 |    23.815 |    44.719
+      L266 |  abdomen |   87.640 |   1.0000 |     8.117 |    18.407 |    34.453 |    65.817
+      L273 |  abdomen |   87.145 |   1.0000 |     4.504 |    10.214 |    19.069 |    36.173
+      L277 |  abdomen |   87.180 |   1.0000 |     7.171 |    16.258 |    30.222 |    56.874
+      L299 |  abdomen |   87.151 |   1.0000 |     6.268 |    14.212 |    26.523 |    50.390
+
+  Per-anatomy means:
+       lungs (n=5): σ@66%=28.981 | σ@33%=159.075 | σ@11%=330.385 | σ@3%=569.648
+     abdomen (n=5): σ@66%=6.346 | σ@33%=14.389 | σ@11%=26.816 | σ@3%=50.795
+
+  Monotonic σ-vs-dose: 10/10 patients pass
+
+  Summary CSV : /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/simulation_outputs_test_indomain/indomain_test_summary.csv
+  Manifest    : /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain/manifest.csv (10320 slices)
+========================================================================
+  IN-DOMAIN TEST SIMULATION COMPLETED SUCCESSFULLY
+========================================================================

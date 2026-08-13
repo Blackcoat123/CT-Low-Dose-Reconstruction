@@ -1,0 +1,2 @@
+   [lungs] Noise calibration: σ_total@25%=454.868 HU, σ_electronic=2.500 HU, K_quantum=51724.629, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=2.500 HU, PSNR@25%=83.674 dB

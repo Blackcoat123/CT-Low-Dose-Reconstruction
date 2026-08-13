@@ -1,0 +1,2 @@
+   [abdomen] Noise calibration: σ_total@25%=17.888 HU, σ_electronic=1.073 HU, K_quantum=79.709, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.073 HU, PSNR@25%=87.148 dB
