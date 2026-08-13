@@ -5,7 +5,7 @@ This is the single end-to-end reference for the whole system in this repository.
 ```text
 STAGE 1                STAGE 2                  STAGE 3
 Data Simulation    →   Pretraining          →   Fine-Tuning (active model)
-simulation_com.py      pretrain.py               medsem-dose-trajectory.py
+simulation_overall_dataset.py      pretrain.py               medsem-dose-trajectory.py
                                                   + src/dose_trajectory_*.py
 
 real HDCT (100%)        e_a (anatomy, 256-d)      DoseConditionedUNet
@@ -47,7 +47,7 @@ Real paired data only exists at **two** dose levels per patient: 100% (HDCT) and
 
 ---
 
-## 1. Stage 1 — Data Simulation (`simulation_code/simulation_com.py`)
+## 1. Stage 1 — Data Simulation (`simulation_code/simulation_overall_dataset.py`)
 
 ### 1.1 Goal
 
@@ -294,7 +294,7 @@ total = λ_l1·L1 + λ_ssim·SSIM + λ_dose·dose + λ_consistency·consistency
 ## 4. End-To-End Artifact Flow
 
 ```text
-Stage 1 (simulation_com.py)
+Stage 1 (simulation_overall_dataset.py)
   real HDCT (.dcm) + real LDCT-25% (.dcm)
     → per-patient noise calibration (σ_quantum, σ_electronic)
     → 19-level synthetic dose ladder + 100% anchor, written as .npy
@@ -322,7 +322,7 @@ The repository contains more files than the active three-stage pipeline above us
 
 | File | Stage | Role |
 |---|---|---|
-| `simulation_code/simulation_com.py` | 1 | Physics-based dose-ladder simulation + validation |
+| `simulation_code/simulation_overall_dataset.py` | 1 | Physics-based dose-ladder simulation + validation |
 | `pretrain.py` | 2 | `e_a`/`e_d` embedding pretraining; also exports `MultiHeadSpatialPool`, `FrozenViTWithTrainableHeads` reused by Stage 3 |
 | `medsem-dose-trajectory.py` | 3 | Entry point, argument parsing, wiring |
 | `data/dose_trajectory_dataset.py` | 3 | Real-dose-pair sampling |

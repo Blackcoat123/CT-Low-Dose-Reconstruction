@@ -4,7 +4,7 @@ This document explains the entire system end-to-end, following one concrete exam
 through every stage. It covers:
 
 1. [The dataset](#1-the-dataset)
-2. [Phase 1 — Dose simulation](#2-phase-1--dose-simulation-simulation_codesimulation_compy) (worked example on real slices)
+2. [Phase 1 — Dose simulation](#2-phase-1--dose-simulation-simulation_codesimulation_overall_datasetpy) (worked example on real slices)
 3. [Phase 2 — Pretraining](#3-phase-2--pretraining-pretrainpy) (every loss, activation, optimizer)
 4. [Phase 3 — The main flow-based model](#4-phase-3--the-main-model-dose-flow) (how flow matching works here, every loss)
 5. [Evaluation metrics and stored results](#5-evaluation--all-metrics-and-where-results-are-stored)
@@ -14,7 +14,7 @@ Source files referenced:
 
 | Stage | File |
 |---|---|
-| Simulation | [simulation_com.py](simulation_code/simulation_com.py) |
+| Simulation | [simulation_overall_dataset.py](simulation_code/simulation_overall_dataset.py) |
 | Pretraining | [pretrain.py](pretrain.py) |
 | Flow pipeline (losses) | [dose_flow_pipeline.py](src/dose_flow_pipeline.py) |
 | Velocity network (U-Net) | [dose_trajectory_backbone.py](src/dose_trajectory_backbone.py) |
@@ -30,7 +30,7 @@ Source files referenced:
 ### 1.1 Source data — Mayo Clinic 2020 (AAPM Low Dose CT Grand Challenge)
 
 The raw input is paired DICOM CT data at two roots, configured at
-[simulation_com.py:85-87](simulation_code/simulation_com.py#L85-L87):
+[simulation_overall_dataset.py:85-87](simulation_code/simulation_overall_dataset.py#L85-L87):
 
 ```python
 HDCT_ROOT   = "/DATA/grp9/Mayo_2020/HDCT"     # Full dose  (100%)
@@ -41,7 +41,7 @@ OUTPUT_ROOT = "/DATA/grp9/Mayo_2020/LDCT_Simulated_Correct"
 Critically, **the dataset only ever gives you two dose levels: 100% and 25%.** Every other
 dose level in this project is synthesized. This is the entire reason Phase 1 exists.
 
-**Patient naming convention** ([simulation_com.py:554-582](simulation_code/simulation_com.py#L554-L582)):
+**Patient naming convention** ([simulation_overall_dataset.py:554-582](simulation_code/simulation_overall_dataset.py#L554-L582)):
 
 | Prefix | Anatomy | Label |
 |---|---|---|
@@ -59,7 +59,7 @@ Each patient folder contains a stack of `.dcm` / `.IMA` files, one per axial sli
 
 A DICOM pixel array is stored as integers. It is converted to **Hounsfield Units (HU)**,
 the physical CT density scale, by `load_hu()`
-([simulation_com.py:543-547](simulation_code/simulation_com.py#L543-L547)):
+([simulation_overall_dataset.py:543-547](simulation_code/simulation_overall_dataset.py#L543-L547)):
 
 ```python
 HU = pixel_array * RescaleSlope + RescaleIntercept
@@ -97,7 +97,7 @@ After simulation, the on-disk layout becomes:
 ```
 
 **20 dose levels** (5%, 10%, …, 95%, 100%) × N slices × M patients. Defined at
-[simulation_com.py:125-128](simulation_code/simulation_com.py#L125-L128):
+[simulation_overall_dataset.py:125-128](simulation_code/simulation_overall_dataset.py#L125-L128):
 
 ```python
 DOSES     = [0.05, 0.10, ..., 0.95]   # 19 levels
@@ -124,7 +124,7 @@ dose-to-dose training in Phase 3 possible at all.
 
 ---
 
-## 2. Phase 1 — Dose Simulation ([simulation_code/simulation_com.py](simulation_code/simulation_com.py))
+## 2. Phase 1 — Dose Simulation ([simulation_code/simulation_overall_dataset.py](simulation_code/simulation_overall_dataset.py))
 
 ### 2.1 The physics being modeled
 
@@ -147,7 +147,7 @@ Let us follow one real slice through the whole simulation.
 
 #### Step 0 — Load the full stack
 
-[simulation_com.py:1672-1683](simulation_code/simulation_com.py#L1672-L1683)
+[simulation_overall_dataset.py:1672-1683](simulation_code/simulation_overall_dataset.py#L1672-L1683)
 
 ```python
 hdct_slices = [load_hu(pydicom.dcmread(f)) for f in hdct_files]  # e.g. 256 slices, each 512×512 HU
@@ -161,7 +161,7 @@ Say for our example slice:
 
 #### Step 1 — Build the real noise field (the difference stack)
 
-[simulation_com.py:196-209](simulation_code/simulation_com.py#L196-L209)
+[simulation_overall_dataset.py:196-209](simulation_code/simulation_overall_dataset.py#L196-L209)
 
 ```python
 diff_stack = np.stack([ldct - hdct for hdct, ldct in zip(hdct_slices, ldct_slices)])
@@ -177,7 +177,7 @@ For our example, suppose `σ_total@25% = 14.8 HU`.
 
 #### Step 2 — Decompose into quantum and electronic components
 
-[simulation_com.py:225-247](simulation_code/simulation_com.py#L225-L247)
+[simulation_overall_dataset.py:225-247](simulation_code/simulation_overall_dataset.py#L225-L247)
 
 ```python
 sigma_min, sigma_max = ELECTRONIC_NOISE_PRIORS["abdomen"]     # (1.5, 3.5)
@@ -190,7 +190,7 @@ K_quantum           = 218.25 * 0.25                           # = 54.56
 
 The heuristic "electronic noise ≈ 12% of total, clipped to an anatomy-specific literature
 prior" comes from the references in the file header (McCollough 2009, Zabic 2013). The
-anatomy priors at [simulation_com.py:141-144](simulation_code/simulation_com.py#L141-L144):
+anatomy priors at [simulation_overall_dataset.py:141-144](simulation_code/simulation_overall_dataset.py#L141-L144):
 
 | Anatomy | σ_electronic prior (HU) | Why |
 |---|---|---|
@@ -213,7 +213,7 @@ calibration anchor.
 
 #### Step 3 — Per-patient tuning by binary search
 
-[simulation_com.py:249-328](simulation_code/simulation_com.py#L249-L328)
+[simulation_overall_dataset.py:249-328](simulation_code/simulation_overall_dataset.py#L249-L328)
 
 The formula above is theory. Real data deviates, so `tune_to_reference_slice()` fits a
 scalar `quantum_scale` so that the *simulated* 25% slice best matches the *real* 25% slice.
@@ -243,7 +243,7 @@ Every iteration is logged to `noise_parameter_tuning.csv`.
 #### Step 4 — Generating a slice at an arbitrary dose, e.g. 50%
 
 Now `simulate_dose(hdct_slices[128], 0.50, slice_idx=128)` runs
-([simulation_com.py:483-526](simulation_code/simulation_com.py#L483-L526)):
+([simulation_overall_dataset.py:483-526](simulation_code/simulation_overall_dataset.py#L483-L526)):
 
 **4a. Compute target sigmas:**
 ```python
@@ -252,7 +252,7 @@ sigma_elec    = 0.888 HU
 ```
 
 **4b. Synthesize quantum noise from a real difference image**
-([simulation_com.py:355-381](simulation_code/simulation_com.py#L355-L381)):
+([simulation_overall_dataset.py:355-381](simulation_code/simulation_overall_dataset.py#L355-L381)):
 ```python
 noise_raw  = self._noise_stack[128].copy()          # REAL scanner noise, slice 128
 noise_norm = (noise_raw - mean(noise_raw)) / std(noise_raw)   # unit std, texture preserved
@@ -261,7 +261,7 @@ noise_q    = noise_norm * 10.09                     # rescale to target sigma
 The normalize-then-rescale trick keeps *shape* (correlations, rings, frequency content)
 while changing only *amplitude*. This is what synthetic Gaussian noise cannot do.
 
-**4c. Synthesize electronic noise** ([simulation_com.py:383-402](simulation_code/simulation_com.py#L383-L402)):
+**4c. Synthesize electronic noise** ([simulation_overall_dataset.py:383-402](simulation_code/simulation_overall_dataset.py#L383-L402)):
 ```python
 raw     = rng.normal(0, 0.888, size=(512,512))
 blurred = gaussian_filter(raw, sigma=1.0)     # abdomen: isotropic
@@ -271,7 +271,7 @@ noise_e = renormalize(blurred) * 0.888        # blur changed std, so renormalize
 The blur imposes **spatial correlation** — real detector noise is not white. Lungs get an
 anisotropic kernel `(1.5, 0.8)` to mimic rib-direction correlation; abdomen gets isotropic `1.0`.
 
-**4d. Apply the high-dose taper** ([simulation_com.py:457-472](simulation_com.py#L457-L472)):
+**4d. Apply the high-dose taper** ([simulation_overall_dataset.py:457-472](simulation_overall_dataset.py#L457-L472)):
 ```python
 span  = (1.0 - 0.50) / (1.0 - 0.25) = 0.6667
 power = HIGH_DOSE_TAPER_POWER["abdomen"] = 0.70
@@ -294,7 +294,7 @@ matching the physical model $\sigma^2_{tot} = \sigma^2_q + \sigma^2_e$.
 
 The 25% and 100% doses are handled differently because real ground truth exists there.
 
-**At exactly 25%** ([simulation_com.py:508-512](simulation_code/simulation_com.py#L508-L512)):
+**At exactly 25%** ([simulation_overall_dataset.py:508-512](simulation_code/simulation_overall_dataset.py#L508-L512)):
 ```python
 anchor = self._ldct_stack[slice_idx]           # use the REAL LDCT
 jitter = self.synthesize_anchor_jitter(...)    # σ = 0.18 HU (abdomen)
@@ -304,13 +304,13 @@ The real image is used directly, not a simulation. A sub-HU jitter is added so P
 finite (~80–90 dB) rather than infinite — an exact-identity image would make the metric
 meaningless and would give the downstream model a degenerate training pair.
 
-**At 100%** ([simulation_com.py:503-507](simulation_code/simulation_com.py#L503-L507)) — two jitters:
+**At 100%** ([simulation_overall_dataset.py:503-507](simulation_code/simulation_overall_dataset.py#L503-L507)) — two jitters:
 
-1. **`synthesize_hdct_preserving_jitter`** ([:425-442](simulation_code/simulation_com.py#L425-L442)) — perturbs
+1. **`synthesize_hdct_preserving_jitter`** ([:425-442](simulation_code/simulation_overall_dataset.py#L425-L442)) — perturbs
    *only* pixels already saturated outside the e_d display window (WL=40, WW=400, i.e.
    outside `[-160, +240]` HU). Those pixels get clipped to 0 or 1 during windowing anyway, so
    this changes the HU array without changing anything the encoder sees.
-2. **`synthesize_visible_anchor_jitter`** ([:444-455](simulation_code/simulation_com.py#L444-L455)) — a tiny
+2. **`synthesize_visible_anchor_jitter`** ([:444-455](simulation_code/simulation_overall_dataset.py#L444-L455)) — a tiny
    σ=0.02 HU (abdomen) perturbation that *is* visible to e_d, so simulated-100% and real-HDCT
    are not bit-identical in embedding space either.
 
@@ -319,7 +319,7 @@ deterministic and reproducible.
 
 #### Step 6 — Save
 
-[simulation_com.py:1713-1719](simulation_code/simulation_com.py#L1713-L1719)
+[simulation_overall_dataset.py:1713-1719](simulation_code/simulation_overall_dataset.py#L1713-L1719)
 ```python
 for i, hdct_hu in enumerate(hdct_slices):
     for d in SIM_DOSES:
@@ -330,11 +330,11 @@ For 256 slices × 20 doses = **5120 `.npy` files for this one patient**.
 
 ### 2.3 Simulation validation suite
 
-`run_validation_for_patient()` ([:1126-1251](simulation_code/simulation_com.py#L1126-L1251)) runs on the
+`run_validation_for_patient()` ([:1126-1251](simulation_code/simulation_overall_dataset.py#L1126-L1251)) runs on the
 middle slice of each patient and produces:
 
 **A. First-order + image-quality metrics** (`{pid}_metrics_table.csv`),
-computed by `compute_comprehensive_metrics()` ([:623-658](simulation_code/simulation_com.py#L623-L658)):
+computed by `compute_comprehensive_metrics()` ([:623-658](simulation_code/simulation_overall_dataset.py#L623-L658)):
 
 | Metric | Formula / meaning |
 |---|---|
@@ -350,13 +350,13 @@ computed by `compute_comprehensive_metrics()` ([:623-658](simulation_code/simula
 | `ssim` | skimage SSIM, `data_range=4095` |
 
 **B. Distribution tests** (`{pid}_distribution_tests.csv`), `validate_noise_distribution()`
-([:661-693](simulation_code/simulation_com.py#L661-L693)):
+([:661-693](simulation_code/simulation_overall_dataset.py#L661-L693)):
 - **Kolmogorov–Smirnov two-sample test** — H₀: simulated and real noise come from the same
   distribution. Subsampled to 50 000 pixels for speed. `ks_pass = (p > 0.05)`.
 - **Chi-square** on 60 histogram bins spanning ±300 HU.
 
 **C. Noise Power Spectrum** (`{pid}_nps_table.csv`), `compute_nps_2d()`
-([:700-748](simulation_code/simulation_com.py#L700-L748)) — the ICRU Report 87 method:
+([:700-748](simulation_code/simulation_overall_dataset.py#L700-L748)) — the ICRU Report 87 method:
 ```python
 for _ in range(200):                       # 200 random ROIs
     roi  = noise_image[y:y+64, x:x+64]
@@ -370,7 +370,7 @@ This is the **frequency-domain proof** that the noise texture is right. Two nois
 have identical σ but completely different NPS — one grainy, one blotchy. Matching NPS peak
 frequency is a much stronger claim than matching σ.
 
-**D. Embedding PCA** (`run_final_embedding_pca()`, [:883-979](simulation_code/simulation_com.py#L883-L979)) —
+**D. Embedding PCA** (`run_final_embedding_pca()`, [:883-979](simulation_code/simulation_overall_dataset.py#L883-L979)) —
 extracts E_a and E_d from the pretrained encoders for HDCT/real-LDCT/sim-at-various-doses and
 plots them, verifying that simulated doses form a **smooth ordered trajectory** in embedding
 space rather than scattered clusters. Outputs `ea_pca_2d_by_anatomy.png`,
@@ -378,7 +378,7 @@ space rather than scattered clusters. Outputs `ea_pca_2d_by_anatomy.png`,
 
 ### 2.4 Why not ASTRA (projection-domain simulation)?
 
-Stated in the architecture summary ([:1909-1916](simulation_code/simulation_com.py#L1909-L1916)):
+Stated in the architecture summary ([:1909-1916](simulation_code/simulation_overall_dataset.py#L1909-L1916)):
 
 | Issue | Number |
 |---|---|
