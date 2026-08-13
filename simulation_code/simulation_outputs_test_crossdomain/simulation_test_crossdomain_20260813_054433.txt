@@ -1,0 +1,262 @@
+========================================================================
+  CROSS-DOMAIN TEST DOSE SIMULATION — START
+========================================================================
+Log file: /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/simulation_outputs_test_crossdomain/simulation_test_crossdomain_20260813_054433.txt
+
+========================================================================
+  CROSS-DOMAIN TEST SIMULATION — MAYO 2016
+========================================================================
+Mayo 2016 root : /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016  (layout=hdct_ldct)
+Output root    : /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016/LDCT_Simulated_Test_CrossDomain
+Patients (5): {'abdomen': 5}
+Standard grid  : ['5%', '15%', '25%', '50%', '75%']
+Off-grid levels: ['3%', '11%', '33%', '66%']
+Total doses    : 9 per slice
+
+Configured abdomen patients and DICOM BodyPartExamined tags:
+   abdomen L109: HDCT=ABDOMEN, LDCT=ABDOMEN
+   abdomen L192: HDCT=ABDOMEN, LDCT=ABDOMEN
+   abdomen L286: HDCT=ABDOMEN, LDCT=ABDOMEN
+   abdomen L310: HDCT=ABDOMEN, LDCT=ABDOMEN
+   abdomen L333: HDCT=ABDOMEN, LDCT=ABDOMEN
+
+
+────────────────────────────────────────────────────────────
+  ANATOMY: ABDOMEN  (5 patients)
+────────────────────────────────────────────────────────────
+
+[abdomen] Processing L109...
+  Loading 318 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=42.062 HU, σ_electronic=1.750 HU, K_quantum=441.540, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.750 HU, PSNR@25%=87.218 dB
+
+  Validation for L109 (abdomen), slice 159/317
+    Anchor @25% (vs real LDCT): PSNR=87.218 dB, SSIM=1.0000, σ_real=46.261, σ_sim=46.262 HU
+      Dose |     Grid |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT
+    --------------------------------------------------------------------------
+        3% |  offgrid |  109.200 |  107.799 |    1.28 |     31.591 |    0.6769
+        5% | standard |   84.593 |   83.966 |    0.74 |     33.762 |    0.7596
+       11% |  offgrid |   57.047 |   56.965 |    0.14 |     37.133 |    0.8629
+       15% | standard |   48.861 |   48.826 |    0.07 |     38.472 |    0.8935
+       25% | standard |   37.864 |   46.262 |   22.18 |     38.925 |    0.9036
+       33% |  offgrid |   30.464 |   30.464 |    0.00 |     42.569 |    0.9541
+       50% | standard |   20.179 |   20.181 |    0.01 |     46.146 |    0.9791
+       66% |  offgrid |   13.418 |   13.411 |    0.05 |     49.696 |    0.9906
+       75% | standard |   10.153 |   10.155 |    0.02 |     52.112 |    0.9946
+    Monotonic σ increase as dose falls (75%→3%): ✅ PASS
+  Simulating 318 slices × 9 doses...
+    Saved 25/318 slices
+    Saved 50/318 slices
+    Saved 75/318 slices
+    Saved 100/318 slices
+    Saved 125/318 slices
+    Saved 150/318 slices
+    Saved 175/318 slices
+    Saved 200/318 slices
+    Saved 225/318 slices
+    Saved 250/318 slices
+    Saved 275/318 slices
+    Saved 300/318 slices
+    Saved 318/318 slices
+  ✅ 318 slices × 9 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016/LDCT_Simulated_Test_CrossDomain/abdomen/L109
+
+[abdomen] Processing L192...
+  Loading 600 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=33.518 HU, σ_electronic=1.750 HU, K_quantum=280.097, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.750 HU, PSNR@25%=87.153 dB
+
+  Validation for L192 (abdomen), slice 300/599
+    Anchor @25% (vs real LDCT): PSNR=87.153 dB, SSIM=1.0000, σ_real=28.495, σ_sim=28.496 HU
+      Dose |     Grid |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT
+    --------------------------------------------------------------------------
+        3% |  offgrid |   86.981 |   85.475 |    1.73 |     33.605 |    0.7521
+        5% | standard |   67.384 |   66.594 |    1.17 |     35.775 |    0.8238
+       11% |  offgrid |   45.449 |   45.240 |    0.46 |     39.134 |    0.9044
+       15% | standard |   38.931 |   38.827 |    0.27 |     40.462 |    0.9267
+       25% | standard |   30.176 |   28.496 |    5.57 |     43.135 |    0.9584
+       33% |  offgrid |   24.284 |   24.268 |    0.07 |     44.545 |    0.9691
+       50% | standard |   16.092 |   16.099 |    0.04 |     48.109 |    0.9860
+       66% |  offgrid |   10.704 |   10.702 |    0.02 |     51.656 |    0.9938
+       75% | standard |    8.102 |    8.107 |    0.06 |     54.068 |    0.9964
+    Monotonic σ increase as dose falls (75%→3%): ✅ PASS
+  Simulating 600 slices × 9 doses...
+    Saved 25/600 slices
+    Saved 50/600 slices
+    Saved 75/600 slices
+    Saved 100/600 slices
+    Saved 125/600 slices
+    Saved 150/600 slices
+    Saved 175/600 slices
+    Saved 200/600 slices
+    Saved 225/600 slices
+    Saved 250/600 slices
+    Saved 275/600 slices
+    Saved 300/600 slices
+    Saved 325/600 slices
+    Saved 350/600 slices
+    Saved 375/600 slices
+    Saved 400/600 slices
+    Saved 425/600 slices
+    Saved 450/600 slices
+    Saved 475/600 slices
+    Saved 500/600 slices
+    Saved 525/600 slices
+    Saved 550/600 slices
+    Saved 575/600 slices
+    Saved 600/600 slices
+  ✅ 600 slices × 9 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016/LDCT_Simulated_Test_CrossDomain/abdomen/L192
+
+[abdomen] Processing L286...
+  Loading 525 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=28.847 HU, σ_electronic=1.731 HU, K_quantum=207.284, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.731 HU, PSNR@25%=87.143 dB
+
+  Validation for L286 (abdomen), slice 262/524
+    Anchor @25% (vs real LDCT): PSNR=87.143 dB, SSIM=1.0000, σ_real=28.288, σ_sim=28.288 HU
+      Dose |     Grid |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT
+    --------------------------------------------------------------------------
+        3% |  offgrid |   74.831 |   74.161 |    0.89 |     34.841 |    0.7882
+        5% | standard |   57.974 |   57.720 |    0.44 |     37.018 |    0.8553
+       11% |  offgrid |   39.107 |   39.068 |    0.10 |     40.409 |    0.9256
+       15% | standard |   33.501 |   33.488 |    0.04 |     41.747 |    0.9438
+       25% | standard |   25.973 |   28.288 |    8.91 |     43.211 |    0.9590
+       33% |  offgrid |   20.905 |   20.903 |    0.01 |     45.841 |    0.9770
+       50% | standard |   13.858 |   13.858 |    0.00 |     49.411 |    0.9897
+       66% |  offgrid |    9.221 |    9.220 |    0.02 |     52.951 |    0.9954
+       75% | standard |    6.981 |    6.976 |    0.06 |     55.373 |    0.9974
+    Monotonic σ increase as dose falls (75%→3%): ✅ PASS
+  Simulating 525 slices × 9 doses...
+    Saved 25/525 slices
+    Saved 50/525 slices
+    Saved 75/525 slices
+    Saved 100/525 slices
+    Saved 125/525 slices
+    Saved 150/525 slices
+    Saved 175/525 slices
+    Saved 200/525 slices
+    Saved 225/525 slices
+    Saved 250/525 slices
+    Saved 275/525 slices
+    Saved 300/525 slices
+    Saved 325/525 slices
+    Saved 350/525 slices
+    Saved 375/525 slices
+    Saved 400/525 slices
+    Saved 425/525 slices
+    Saved 450/525 slices
+    Saved 475/525 slices
+    Saved 500/525 slices
+    Saved 525/525 slices
+  ✅ 525 slices × 9 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016/LDCT_Simulated_Test_CrossDomain/abdomen/L286
+
+[abdomen] Processing L310...
+  Loading 533 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=40.208 HU, σ_electronic=1.750 HU, K_quantum=403.406, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.750 HU, PSNR@25%=87.176 dB
+
+  Validation for L310 (abdomen), slice 266/532
+    Anchor @25% (vs real LDCT): PSNR=87.176 dB, SSIM=1.0000, σ_real=38.009, σ_sim=38.010 HU
+      Dose |     Grid |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT
+    --------------------------------------------------------------------------
+        3% |  offgrid |  104.379 |  103.384 |    0.95 |     31.955 |    0.6668
+        5% | standard |   80.859 |   80.389 |    0.58 |     34.141 |    0.7564
+       11% |  offgrid |   54.531 |   54.445 |    0.16 |     37.526 |    0.8641
+       15% | standard |   46.706 |   46.678 |    0.06 |     38.863 |    0.8949
+       25% | standard |   36.195 |   38.010 |    5.01 |     40.642 |    0.9270
+       33% |  offgrid |   29.123 |   29.121 |    0.01 |     42.961 |    0.9553
+       50% | standard |   19.292 |   19.290 |    0.01 |     46.539 |    0.9797
+       66% |  offgrid |   12.828 |   12.824 |    0.04 |     50.085 |    0.9909
+       75% | standard |    9.708 |    9.709 |    0.01 |     52.502 |    0.9948
+    Monotonic σ increase as dose falls (75%→3%): ✅ PASS
+  Simulating 533 slices × 9 doses...
+    Saved 25/533 slices
+    Saved 50/533 slices
+    Saved 75/533 slices
+    Saved 100/533 slices
+    Saved 125/533 slices
+    Saved 150/533 slices
+    Saved 175/533 slices
+    Saved 200/533 slices
+    Saved 225/533 slices
+    Saved 250/533 slices
+    Saved 275/533 slices
+    Saved 300/533 slices
+    Saved 325/533 slices
+    Saved 350/533 slices
+    Saved 375/533 slices
+    Saved 400/533 slices
+    Saved 425/533 slices
+    Saved 450/533 slices
+    Saved 475/533 slices
+    Saved 500/533 slices
+    Saved 525/533 slices
+    Saved 533/533 slices
+  ✅ 533 slices × 9 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016/LDCT_Simulated_Test_CrossDomain/abdomen/L310
+
+[abdomen] Processing L333...
+  Loading 610 paired slices...
+   [abdomen] Noise calibration: σ_total@25%=37.815 HU, σ_electronic=1.750 HU, K_quantum=356.724, q_scale=1.000
+  Tuned noise parameters: q_scale=0.9000, σ_elec=1.750 HU, PSNR@25%=87.218 dB
+
+  Validation for L333 (abdomen), slice 305/609
+    Anchor @25% (vs real LDCT): PSNR=87.218 dB, SSIM=1.0000, σ_real=36.523, σ_sim=36.523 HU
+      Dose |     Grid |   σ_pred |   σ_meas |  σ_err% |  PSNR/HDCT | SSIM/HDCT
+    --------------------------------------------------------------------------
+        3% |  offgrid |   98.156 |   96.334 |    1.86 |     32.566 |    0.7369
+        5% | standard |   76.039 |   75.155 |    1.16 |     34.724 |    0.8094
+       11% |  offgrid |   51.282 |   51.097 |    0.36 |     38.077 |    0.8944
+       15% | standard |   43.925 |   43.841 |    0.19 |     39.407 |    0.9185
+       25% | standard |   34.042 |   36.523 |    7.29 |     40.958 |    0.9415
+       33% |  offgrid |   27.392 |   27.380 |    0.04 |     43.496 |    0.9654
+       50% | standard |   18.147 |   18.149 |    0.01 |     47.068 |    0.9843
+       66% |  offgrid |   12.068 |   12.061 |    0.06 |     50.617 |    0.9930
+       75% | standard |    9.133 |    9.132 |    0.01 |     53.034 |    0.9960
+    Monotonic σ increase as dose falls (75%→3%): ✅ PASS
+  Simulating 610 slices × 9 doses...
+    Saved 25/610 slices
+    Saved 50/610 slices
+    Saved 75/610 slices
+    Saved 100/610 slices
+    Saved 125/610 slices
+    Saved 150/610 slices
+    Saved 175/610 slices
+    Saved 200/610 slices
+    Saved 225/610 slices
+    Saved 250/610 slices
+    Saved 275/610 slices
+    Saved 300/610 slices
+    Saved 325/610 slices
+    Saved 350/610 slices
+    Saved 375/610 slices
+    Saved 400/610 slices
+    Saved 425/610 slices
+    Saved 450/610 slices
+    Saved 475/610 slices
+    Saved 500/610 slices
+    Saved 525/610 slices
+    Saved 550/610 slices
+    Saved 575/610 slices
+    Saved 600/610 slices
+    Saved 610/610 slices
+  ✅ 610 slices × 9 doses saved to /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016/LDCT_Simulated_Test_CrossDomain/abdomen/L333
+────────────────────────────────────────────────────────────────────────
+  CROSS-PATIENT SUMMARY — CROSS-DOMAIN (MAYO 2016)
+────────────────────────────────────────────────────────────────────────
+     Patient |  Anatomy |   σ_elec |  PSNR@25 |  SSIM@25
+  ------------------------------------------------------------
+        L109 |  abdomen |    1.750 |   87.218 |   1.0000
+        L192 |  abdomen |    1.750 |   87.153 |   1.0000
+        L286 |  abdomen |    1.731 |   87.143 |   1.0000
+        L310 |  abdomen |    1.750 |   87.176 |   1.0000
+        L333 |  abdomen |    1.750 |   87.218 |   1.0000
+
+  Per-anatomy means:
+     abdomen (n=5): mean σ_elec=1.746 HU, mean PSNR@25%=87.182 dB
+
+  Monotonic σ-vs-dose: 5/5 patients pass
+
+  Summary CSV : /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/simulation_outputs_test_crossdomain/crossdomain_test_summary.csv
+  Manifest    : /DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016/LDCT_Simulated_Test_CrossDomain/manifest.csv (23274 slices — 12930 standard, 10344 off-grid)
+========================================================================
+  CROSS-DOMAIN TEST SIMULATION COMPLETED SUCCESSFULLY
+========================================================================

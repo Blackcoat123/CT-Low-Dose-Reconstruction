@@ -1,0 +1,9 @@
+key,value
+mayo_2016_root,/DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016
+layout,hdct_ldct
+output_root,/DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2016/LDCT_Simulated_Test_CrossDomain
+standard_doses,"5%,15%,25%,50%,75%"
+offgrid_doses,"3%,11%,33%,66%"
+real_ldct_dose,0.25
+n_patients,5
+timestamp,20260813_054433
