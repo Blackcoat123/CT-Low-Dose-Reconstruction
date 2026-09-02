@@ -64,6 +64,7 @@ Output
     <LOG_DIR>/indomain_test_summary.csv  — cross-patient summary
 """
 
+import os
 import sys
 import traceback
 import logging
@@ -133,7 +134,7 @@ def banner(text, char="=", width=72):
 # CONFIGURATION
 # ─────────────────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).resolve().parent
-MAYO_2020_ROOT = BASE_DIR / "Mayo_2020"
+MAYO_2020_ROOT = Path(os.environ.get("MAYO_2020_ROOT", BASE_DIR / "Mayo_2020"))
 HDCT_ROOT = str(MAYO_2020_ROOT / "HDCT")
 LDCT_ROOT = str(MAYO_2020_ROOT / "LDCT")  # real 25%
 OUTPUT_ROOT = str(MAYO_2020_ROOT / "LDCT_Simulated_Test_InDomain")
@@ -150,7 +151,7 @@ TEST_DOSES = [0.66, 0.33, 0.11, 0.03]
 # The real-LDCT anchor. Simulated for validation only; never written out.
 VALIDATION_DOSE = REAL_LDCT_DOSE  # 0.25
 
-N_TEST_PATIENTS_PER_ANATOMY = 5   # 5 lungs + 5 abdomen = 10 total
+N_TEST_PATIENTS_PER_ANATOMY = int(os.environ.get("N_TEST_PATIENTS", "5"))
 
 # Optional hard override. Leave as None to use the deterministic held-out tail.
 SELECTED_TEST_PATIENTS = None

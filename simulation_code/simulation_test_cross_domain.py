@@ -55,6 +55,7 @@ Output
     <LOG_DIR>/crossdomain_test_summary.csv
 """
 
+import os
 import sys
 import glob
 import traceback
@@ -118,7 +119,7 @@ def banner(text, char="=", width=72):
 # CONFIGURATION
 # ─────────────────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).resolve().parent
-MAYO_2016_ROOT = str(BASE_DIR / "Mayo_2016")
+MAYO_2016_ROOT = os.environ.get("MAYO_2016_ROOT", str(BASE_DIR / "Mayo_2016"))
 HDCT_ROOT = str(Path(MAYO_2016_ROOT) / "HDCT")
 LDCT_ROOT = str(Path(MAYO_2016_ROOT) / "LDCT")
 OUTPUT_ROOT = str(Path(MAYO_2016_ROOT) / "LDCT_Simulated_Test_CrossDomain")
@@ -145,11 +146,12 @@ ALL_DOSES = sorted(set(STANDARD_DOSES) | set(OFFGRID_DOSES))
 VALIDATION_DOSE = REAL_LDCT_DOSE  # 0.25 — the only level with a real reference
 
 # Mayo 2016 cross-domain run: abdomen only, five real paired patients.
+_patients_env = os.environ.get("CROSS_PATIENTS", "L109,L192,L286,L310,L333")
 SELECTED_PATIENTS = {
-    "abdomen": ["L109", "L192", "L286", "L310", "L333"],
+    "abdomen": [p.strip() for p in _patients_env.split(",") if p.strip()],
 }
 MAX_PATIENTS_PER_ANATOMY = None
-REQUIRED_PATIENT_COUNTS = {"abdomen": 5}
+REQUIRED_PATIENT_COUNTS = {"abdomen": len(SELECTED_PATIENTS["abdomen"])}
 
 DEFAULT_ANATOMY = "abdomen"   # fallback for IDs that are neither C* nor L*
 

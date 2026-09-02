@@ -207,9 +207,11 @@ def banner(text: str, char: str = "=", width: int = 78) -> None:
 # CONFIGURATION
 # ─────────────────────────────────────────────────────────────────────────────
 
-HDCT_ROOT = "/DATA/grp9/Mayo_2020/HDCT"
-LDCT_ROOT = "/DATA/grp9/Mayo_2020/LDCT"
-OUTPUT_ROOT = "/DATA/grp9/Mayo_2020/LDCT_Simulated_v3"
+# Cluster defaults. Each may be overridden by an environment variable so the
+# same script can run against a local copy without editing the file.
+HDCT_ROOT = os.environ.get("SIM_HDCT_ROOT", "/DATA/grp9/Mayo_2020/HDCT")
+LDCT_ROOT = os.environ.get("SIM_LDCT_ROOT", "/DATA/grp9/Mayo_2020/LDCT")
+OUTPUT_ROOT = os.environ.get("SIM_OUTPUT_ROOT", "/DATA/grp9/Mayo_2020/LDCT_Simulated_v3")
 
 REAL_LDCT_DOSE = 0.25
 
