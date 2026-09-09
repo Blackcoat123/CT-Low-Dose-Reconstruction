@@ -251,6 +251,45 @@ class AttentionDiversityLoss(nn.Module):
         return penalty.mean()
 
 
+class EmbeddingVarianceLoss(nn.Module):
+    """Penalise embedding dimensions that carry no variance across the batch.
+
+    Added because e_a collapsed in the previous pretrain.py run despite three
+    anatomy-side losses already acting on it: measured per-dimension std across
+    six patients was 4.1e-04 against a mean magnitude of 0.066, and the cosine
+    separation between abdomen and lungs was exactly 0.0000.  None of the
+    existing terms penalises that failure directly --
+
+      * L_contrastive on two classes is satisfiable by an arbitrarily thin
+        margin, so it can be driven low while the embeddings stay in a tiny
+        cone;
+      * L_diversity constrains the four attention heads against *each other*,
+        which does nothing to stop all four converging on one input-independent
+        map;
+      * L_ed_reg fixes the norm, and a sphere can still hold every point in one
+        small patch.
+
+    This is the VICReg variance term (Bardes et al. 2022): embeddings are
+    L2-normalised, then any dimension whose standard deviation across the batch
+    falls below `gamma` is pushed back up.  The default gamma is 1/sqrt(D), the
+    per-dimension std of vectors spread over the unit sphere, so the target is
+    "as spread as an isotropic embedding" rather than an arbitrary constant.
+    """
+
+    def __init__(self, gamma: float = None, eps: float = 1e-6):
+        super().__init__()
+        self.gamma = gamma
+        self.eps = eps
+
+    def forward(self, z):
+        z = F.normalize(z.float(), dim=-1)
+        if z.shape[0] < 2:
+            return z.sum() * 0.0
+        gamma = self.gamma if self.gamma is not None else 1.0 / (z.shape[1] ** 0.5)
+        std = torch.sqrt(z.var(dim=0, unbiased=False) + self.eps)
+        return F.relu(gamma - std).mean() / max(gamma, 1e-8)
+
+
 class MedSAMPretrainLoss(nn.Module):
     """
     L = L_contrastive  (on e_a)
@@ -343,12 +382,53 @@ class FrozenMedSAMEncoder(nn.Module):
     def __init__(self, checkpoint_path, device="cuda"):
         super().__init__()
 
-        from segment_anything import sam_model_registry
-        sam = sam_model_registry["vit_b"](checkpoint=checkpoint_path)
-        sam.to(device)
-        sam.eval()
-        self.encoder = sam.image_encoder
+        # Build the image encoder directly rather than through
+        # sam_model_registry, which constructs a whole Sam (prompt encoder and
+        # mask decoder included) and loads it strictly.  The MedSAM checkpoint
+        # shipped here holds only the 177 `image_encoder.*` tensors, so the
+        # registry path fails on ~150 missing keys for components this encoder
+        # never uses.
+        #
+        # This mirrors CpuSafeMedSAMEncoder in src/da_pretrained.py exactly, so
+        # the encoder trained against and the encoder the dose-flow conditioner
+        # runs are constructed identically -- the same class of silent drift that
+        # made a pretrain_less.py checkpoint unusable through pretrain.py's
+        # classes.
+        from functools import partial
 
+        from segment_anything.modeling import ImageEncoderViT
+
+        self.encoder = ImageEncoderViT(
+            depth=12,
+            embed_dim=768,
+            img_size=1024,
+            mlp_ratio=4,
+            norm_layer=partial(nn.LayerNorm, eps=1e-6),
+            num_heads=12,
+            patch_size=16,
+            qkv_bias=True,
+            use_rel_pos=True,
+            global_attn_indexes=[2, 5, 8, 11],
+            window_size=14,
+            out_chans=256,
+        )
+
+        state_dict = torch.load(checkpoint_path, map_location="cpu")
+        if isinstance(state_dict, dict) and "model" in state_dict \
+                and isinstance(state_dict["model"], dict):
+            state_dict = state_dict["model"]
+        encoder_state = {
+            key[len("image_encoder."):]: value
+            for key, value in state_dict.items()
+            if key.startswith("image_encoder.")
+        }
+        if not encoder_state:
+            raise KeyError(
+                f"No image_encoder.* weights in MedSAM checkpoint: {checkpoint_path}")
+        self.encoder.load_state_dict(encoder_state, strict=True)
+
+        self.encoder.to(device)
+        self.encoder.eval()
         for p in self.encoder.parameters():
             p.requires_grad = False
 
@@ -783,6 +863,8 @@ class MedSAMPretrainer:
         self.criterion = MedSAMPretrainLoss(0.07, lambda_c=0.3, lambda_d=0.5)
         self.ce_loss   = nn.CrossEntropyLoss()
         self.dose_mse  = nn.MSELoss()
+        self.variance_loss = EmbeddingVarianceLoss()
+        self.w_variance = float(getattr(args, "w_variance", 1.0))
 
         self.scaler = torch.amp.GradScaler("cuda", enabled=(self.device == "cuda"))
 
@@ -1278,8 +1360,10 @@ class MedSAMPretrainer:
                 L_confusion = self.dose_mse(dose_pred_from_ea.squeeze(1), dose_labels)
 
                 L_ed_reg = (e_d.norm(dim=-1) - 1).pow(2).mean()
+                L_variance = self.variance_loss(e_a)
 
-                total = total + 0.5 * l_aux + 1.0 * l_dose + 0.3 * L_confusion + 0.1 * L_ed_reg
+                total = (total + 0.5 * l_aux + 1.0 * l_dose + 0.3 * L_confusion
+                         + 0.1 * L_ed_reg + self.w_variance * L_variance)
 
             self.scaler.scale(total / self.accum_steps).backward()
 
@@ -1289,6 +1373,13 @@ class MedSAMPretrainer:
                 if k in breakdown_acc:
                     breakdown_acc[k] += v
             breakdown_acc["loss_auxiliary"] += l_aux.item()
+            breakdown_acc["loss_variance"]  = (
+                breakdown_acc.get("loss_variance", 0.0) + L_variance.item())
+            # e_a's actual spread, so a collapse is visible in the log rather
+            # than only in the downstream model months later.
+            with torch.no_grad():
+                ea_std = F.normalize(e_a.float(), dim=-1).std(dim=0).mean().item()
+            breakdown_acc["ea_std"] = breakdown_acc.get("ea_std", 0.0) + ea_std
             breakdown_acc["loss_dose"]      += l_dose.item()
             n_batches += 1
 
@@ -1428,6 +1519,21 @@ class MedSAMPretrainer:
                 f"time={time.time()-t0:.1f}s  "
                 f"lr0={lrs[0]:.2e}  "
                 f"step={self._global_step}"
+            )
+            # train_epoch already accumulates every term but nothing printed
+            # them, which is how the previous run's dose loss stayed flat for 23
+            # epochs without anyone noticing.  `ea_std` is the collapse canary:
+            # the last checkpoint reached 4.1e-04 against a healthy ~6e-2.
+            print(
+                "    losses: "
+                + "  ".join(
+                    f"{key.replace('loss_', '')}={train_metrics[key]:.4f}"
+                    for key in ("loss_contrastive", "loss_consistency",
+                                "loss_diversity", "loss_auxiliary",
+                                "loss_dose", "loss_variance")
+                    if key in train_metrics
+                )
+                + f"   ea_std={train_metrics.get('ea_std', float('nan')):.5f}"
             )
 
             if self.args.visualize_every > 0 and epoch % self.args.visualize_every == 0:
@@ -1621,6 +1727,10 @@ def main():
                         help="Training sampler weight for abdomen slices.")
     parser.add_argument("--lungs_weight",    type=float, default=1.0,
                         help="Training sampler weight for lungs slices.")
+    parser.add_argument("--w_variance", type=float, default=1.0,
+                        help="Weight on the anti-collapse variance term applied to "
+                             "e_a. 0 reproduces the previous objective, whose e_a "
+                             "collapsed to 4.1e-04 per-dim std.")
     parser.add_argument("--init_ckpt", default="")
     parser.add_argument("--visualize_every", type=int,   default=1)
     parser.add_argument("--visualize_patients_per_anatomy", type=int, default=2)

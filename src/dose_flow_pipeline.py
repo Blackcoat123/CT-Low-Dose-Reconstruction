@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Dict, Iterable, Mapping, Optional
 
@@ -34,7 +35,33 @@ class DoseFlowLossWeights:
     velocity: float = 1.0
     l1: float = 1.0
     ssim: float = 1.0
+    # PSNR is exactly -10 log10(MSE), so an explicit squared-error term is the
+    # only one of these that optimises the reported metric directly; L1 alone
+    # leaves it on the table.
+    mse: float = 0.0
+    # Mean PSNR, the reported metric, is the mean of -10 log10(MSE) *per slice*.
+    # Mean MSE is not a monotone stand-in for it: source difficulty here spans
+    # 18 dB (lungs at 3% dose) to 63 dB (abdomen at 88%), a factor of ~30000 in
+    # MSE, so a mean-MSE objective is set almost entirely by the hardest slices
+    # and is nearly blind to the easiest.  That is why a model trained on it
+    # improves low-dose slices while quietly degrading ones that were already
+    # clean.  Averaging log-MSE instead weights every slice equally in the units
+    # the metric is actually reported in.
+    psnr: float = 0.0
+    # Same difficulty-equalising goal as `psnr`, but conditioned so it can
+    # actually be trained under AMP.  d(log MSE)/d(pred) carries a 1/MSE factor,
+    # so as a slice gets clean its gradient explodes -- at 61 dB that factor is
+    # ~5e5, and in practice fp16 overflowed on 6 of the first 51 steps.  Dividing
+    # by the *identity* error instead uses a per-slice constant that does not
+    # shrink during training, so the weighting is the same but the gradient stays
+    # bounded.  Minimising mean(MSE_pred / MSE_identity) is a linearisation of
+    # maximising mean PSNR gain over the identity baseline.
+    relmse: float = 0.0
     dose: float = 0.0
+    # Distillation of the parametric dose field against the real MedSEM
+    # embeddings.  Only meaningful with --dose_field; it is what makes the field
+    # reproduce the manifold the encoder actually defines.
+    field: float = 1.0
     consistency: float = 0.3
     anatomy: float = 0.0
     manifold: float = 0.0
@@ -147,6 +174,64 @@ class OnlineDoseManifoldBank(nn.Module):
         return torch.stack(outputs, dim=0)
 
 
+class DoseEmbeddingField(nn.Module):
+    """Parametric dose -> e_d, replacing the stored EMA manifold bank.
+
+    `OnlineDoseManifoldBank` keeps an EMA centroid per (anatomy, dose-bin) in
+    registered buffers.  Three problems follow from storing rather than fitting:
+    the quality of a bin depends on how many samples happened to land in it, the
+    buffer shapes are tied to `--available_doses` (a recurring source of
+    load_state_dict size mismatches), and an off-grid dose can only be served by
+    interpolating between stored bins.
+
+    This fits the same curve instead of tabulating it.  The scalar dose is lifted
+    into Fourier features -- the standard fix for an MLP's bias toward smooth,
+    low-frequency fits, which matters here because the dose-to-noise relationship
+    varies far faster near 5% than near 100% -- concatenated with a learned
+    anatomy code, and mapped to the embedding by a small MLP.  Nothing is stored,
+    every dose in the continuous range is served by the same weights, and the
+    whole thing is differentiable.
+
+    It is trained by distillation against the real MedSEM embeddings of the
+    images already being encoded each step, so it costs no extra forward passes.
+    """
+
+    def __init__(
+        self,
+        ed_dim: int = 1024,
+        num_anatomies: int = 3,
+        num_frequencies: int = 16,
+        hidden_dim: int = 512,
+        anatomy_dim: int = 32,
+    ) -> None:
+        super().__init__()
+        self.register_buffer(
+            "frequencies",
+            2.0 ** torch.arange(num_frequencies, dtype=torch.float32) * math.pi,
+        )
+        self.anatomy_embedding = nn.Embedding(num_anatomies, anatomy_dim)
+        input_dim = 2 * num_frequencies + 1 + anatomy_dim
+        self.net = nn.Sequential(
+            nn.Linear(input_dim, hidden_dim),
+            nn.SiLU(),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.SiLU(),
+            nn.Linear(hidden_dim, ed_dim),
+        )
+
+    def forward(self, dose: torch.Tensor, anatomy_label: Optional[torch.Tensor]) -> torch.Tensor:
+        dose = dose.float().view(-1, 1)
+        angles = dose * self.frequencies.view(1, -1)
+        if anatomy_label is None:
+            anatomy_label = torch.zeros(dose.shape[0], dtype=torch.long, device=dose.device)
+        anatomy_label = anatomy_label.long().view(-1).clamp(
+            min=0, max=self.anatomy_embedding.num_embeddings - 1)
+        features = torch.cat(
+            [torch.sin(angles), torch.cos(angles), dose,
+             self.anatomy_embedding(anatomy_label)], dim=1)
+        return self.net(features)
+
+
 class DoseFlowPipeline(nn.Module):
     """Continuous dose-flow matching over the learned MedSEM dose manifold.
 
@@ -164,8 +249,20 @@ class DoseFlowPipeline(nn.Module):
         available_doses: Iterable[float],
         loss_weights: DoseFlowLossWeights | Mapping[str, float] | None = None,
         manifold_momentum: float = 0.05,
+        use_dose_field: bool = True,
+        velocity_loss_mode: str = "velocity",
     ) -> None:
         super().__init__()
+        # "velocity" scores ||v_pred - (end - start)/dd||^2, whose target grows as
+        # 1/dd.  With a continuous dose sampler dd ranges over roughly 0.025..0.95,
+        # so that target's squared magnitude spans ~1400x and the term is
+        # dominated by whichever samples happened to draw a small gap: measured
+        # over consecutive logged steps it swung from 6x smaller than every other
+        # loss combined to 13x larger.  "displacement" scores
+        # ||(v_pred - v_target) * dd||^2 instead, which is the same quantity
+        # weighted by dd^2 -- scale-free in the dose gap, and equal to the error
+        # in the predicted endpoint, which is what PSNR actually measures.
+        self.velocity_loss_mode = str(velocity_loss_mode)
         self.model = model
         self.conditioner = conditioner
         self.loss_weights = (
@@ -173,6 +270,13 @@ class DoseFlowPipeline(nn.Module):
             if isinstance(loss_weights, DoseFlowLossWeights)
             else DoseFlowLossWeights.from_mapping(loss_weights or {})
         )
+        # The field replaces the bank as the source of target embeddings at
+        # inference.  The bank is still constructed so existing checkpoints load,
+        # and `_dose_schedule` still reads its dose grid, but nothing depends on
+        # its stored centroids once `use_dose_field` is on.
+        self.use_dose_field = bool(use_dose_field)
+        self.dose_field = DoseEmbeddingField(
+            ed_dim=getattr(conditioner, "expected_ed_dim", 1024)) if use_dose_field else None
         self.manifold_bank = OnlineDoseManifoldBank(
             available_doses,
             ed_dim=getattr(conditioner, "expected_ed_dim", 1024),
@@ -180,8 +284,33 @@ class DoseFlowPipeline(nn.Module):
         )
 
     @staticmethod
+    def _signed_floor(delta: torch.Tensor, floor: float) -> torch.Tensor:
+        """Keep |delta| off zero without destroying its sign.
+
+        `clamp(min=floor)` was correct only while the sampler guaranteed
+        target > source.  Now that a share of pairs run high dose -> low dose,
+        clamping would turn a negative step into a tiny positive one, i.e. move
+        the image the wrong way along the dose axis.  Flooring the magnitude
+        keeps the original guard -- a degenerate near-zero gap must not blow up
+        the velocity target -- while leaving direction intact.
+        """
+        sign = torch.where(delta < 0, -torch.ones_like(delta), torch.ones_like(delta))
+        return sign * delta.abs().clamp(min=floor)
+
+    @staticmethod
     def _zero(reference: torch.Tensor) -> torch.Tensor:
         return reference.sum() * 0.0
+
+    def _velocity_error(
+        self,
+        pred_velocity: torch.Tensor,
+        target_velocity: torch.Tensor,
+        delta: torch.Tensor,
+    ) -> torch.Tensor:
+        error = pred_velocity - target_velocity
+        if self.velocity_loss_mode == "displacement":
+            error = error * delta
+        return error.pow(2).flatten(1).mean(dim=1)
 
     @staticmethod
     def _cosine_loss(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -229,7 +358,8 @@ class DoseFlowPipeline(nn.Module):
         next_ed: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         velocity = self._predict_velocity(current_image, current_dose, next_dose, e_a, current_ed, next_ed)
-        delta = (next_dose.float().view(-1, 1, 1, 1) - current_dose.float().view(-1, 1, 1, 1)).clamp(min=1e-6)
+        delta = self._signed_floor(
+            next_dose.float().view(-1, 1, 1, 1) - current_dose.float().view(-1, 1, 1, 1), 1e-6)
         return current_image + velocity * delta, velocity
 
     def _interval_supervision(
@@ -243,9 +373,10 @@ class DoseFlowPipeline(nn.Module):
         next_ed: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         pred_next, pred_velocity = self._euler_step(current_image, current_dose, next_dose, e_a, current_ed, next_ed)
-        delta = (next_dose.float().view(-1, 1, 1, 1) - current_dose.float().view(-1, 1, 1, 1)).clamp(min=1e-6)
+        delta = self._signed_floor(
+            next_dose.float().view(-1, 1, 1, 1) - current_dose.float().view(-1, 1, 1, 1), 1e-6)
         target_velocity = (next_image - current_image) / delta
-        velocity_loss = (pred_velocity - target_velocity).pow(2).flatten(1).mean(dim=1)
+        velocity_loss = self._velocity_error(pred_velocity, target_velocity, delta)
         return pred_next, pred_velocity, velocity_loss
 
     @staticmethod
@@ -274,7 +405,7 @@ class DoseFlowPipeline(nn.Module):
         # Real dose folders are spaced >=0.05 apart, so a degenerate near-zero gap here
         # only happens from a data bug; a 1e-3 floor avoids amplifying target_velocity
         # into an extreme value while still being far below any legitimate dose spacing.
-        full_delta = (end_dose - start_dose).clamp(min=1e-3)
+        full_delta = self._signed_floor(end_dose - start_dose, 1e-3)
 
         alpha = torch.rand_like(start_dose).clamp(1e-4, 1.0 - 1e-4)
         sampled_dose = start_dose + alpha * full_delta
@@ -289,15 +420,40 @@ class DoseFlowPipeline(nn.Module):
             sampled_ed,
             end_ed,
         )
-        remaining_delta = (end_dose - sampled_dose).view(-1, 1, 1, 1).clamp(min=1e-6)
+        remaining_delta = self._signed_floor(
+            (end_dose - sampled_dose).view(-1, 1, 1, 1), 1e-6)
         pred_end = sampled_image + pred_velocity * remaining_delta
 
         target_velocity = (end_image - start_image) / full_delta.view(-1, 1, 1, 1)
-        velocity_loss = (pred_velocity - target_velocity).pow(2).flatten(1).mean(dim=1)
+        velocity_loss = self._velocity_error(
+            pred_velocity, target_velocity, full_delta.view(-1, 1, 1, 1))
         return pred_end, pred_velocity, velocity_loss
 
     def _dose_schedule(self, source_dose: float, target_dose: float) -> list[float]:
+        """Doses the Euler integrator steps through, source first, target last.
+
+        The default walks every training-grid dose in between, which for 5%->100%
+        is 19 chained steps.  That is far more integration than the training
+        objective supports: the velocity target is the *global* secant
+        (end - start) / (d_end - d_start), so a single step is already exact for
+        a perfectly fitted model, while each extra step compounds its own error.
+        `schedule_steps` caps the chain at a fixed number of uniform steps so the
+        trade-off can be measured rather than assumed.
+        """
+        steps = getattr(self, "schedule_steps", None)
+        if steps is not None and int(steps) > 0:
+            count = int(steps)
+            return [source_dose + (target_dose - source_dose) * (index / count)
+                    for index in range(count + 1)]
+
         dose_values = [float(value.item()) for value in self.manifold_bank.dose_values]
+        if target_dose < source_dose:
+            # Walk the grid in descending order for a high -> low transition.
+            schedule = [source_dose]
+            schedule.extend(v for v in reversed(dose_values) if target_dose < v < source_dose)
+            if abs(schedule[-1] - target_dose) > 1e-6:
+                schedule.append(target_dose)
+            return schedule
         schedule = [source_dose]
         schedule.extend(value for value in dose_values if source_dose < value < target_dose)
         if abs(schedule[-1] - target_dose) > 1e-6:
@@ -310,6 +466,9 @@ class DoseFlowPipeline(nn.Module):
         anatomy_label: Optional[torch.Tensor],
         fallback_ed: torch.Tensor,
     ) -> torch.Tensor:
+        if self.use_dose_field and self.dose_field is not None:
+            anatomy = None if anatomy_label is None else anatomy_label.to(dose.device)
+            return self.dose_field(dose, anatomy).to(fallback_ed.device)
         try:
             return self.manifold_bank.interpolate(dose, anatomy_label).to(fallback_ed.device)
         except (RuntimeError, ValueError):
@@ -340,8 +499,24 @@ class DoseFlowPipeline(nn.Module):
             source_condition.ed,
             target_condition.ed,
         )
-        prediction = direct_pred
         velocity_loss_per_sample = direct_velocity_loss
+
+        # `direct_pred` starts from a point sampled *along* the source-target
+        # line, so its input already contains alpha of the true target -- on
+        # average half the answer.  Inference never gets that: it starts at the
+        # real source, alpha = 0.  Scoring the image losses on `direct_pred`
+        # therefore optimises an easier problem than the one being solved, so
+        # they are scored on a genuine source -> target Euler step instead and
+        # the sampled point is left to supervise the velocity field alone.
+        endpoint_prediction, _ = self._euler_step(
+            source,
+            source_dose,
+            target_dose,
+            source_condition.ea,
+            source_condition.ed,
+            target_condition.ed,
+        )
+        prediction = endpoint_prediction
 
         losses: Dict[str, torch.Tensor] = {}
         losses["consistency"] = self._zero(direct_pred)
@@ -369,14 +544,7 @@ class DoseFlowPipeline(nn.Module):
                 mid_condition.ed,
                 target_condition.ed,
             )
-            direct_endpoint, _ = self._euler_step(
-                source,
-                source_dose,
-                target_dose,
-                source_condition.ea,
-                source_condition.ed,
-                target_condition.ed,
-            )
+            direct_endpoint = endpoint_prediction
             pred_mid, _ = self._euler_step(
                 source,
                 source_dose,
@@ -404,8 +572,10 @@ class DoseFlowPipeline(nn.Module):
             if self.loss_weights.smooth > 0.0:
                 pred_mid_condition = self._encode_with_input_grad(pred_mid.clamp(0.0, 1.0))
                 pred_final_condition_for_smooth = self._encode_with_input_grad(pred_two_step.clamp(0.0, 1.0))
-                dt1 = (mid_dose.float().view(-1, 1) - source_dose.float().view(-1, 1)).clamp(min=1e-3)
-                dt2 = (target_dose.float().view(-1, 1) - mid_dose.float().view(-1, 1)).clamp(min=1e-3)
+                dt1 = self._signed_floor(
+                    mid_dose.float().view(-1, 1) - source_dose.float().view(-1, 1), 1e-3)
+                dt2 = self._signed_floor(
+                    target_dose.float().view(-1, 1) - mid_dose.float().view(-1, 1), 1e-3)
                 source_ed = F.normalize(source_condition.ed.float(), dim=1, eps=1e-8)
                 mid_ed = F.normalize(pred_mid_condition.ed.float(), dim=1, eps=1e-8)
                 final_ed = F.normalize(pred_final_condition_for_smooth.ed.float(), dim=1, eps=1e-8)
@@ -415,8 +585,39 @@ class DoseFlowPipeline(nn.Module):
                 losses["smooth"] = (smooth_per_sample * mask).sum() / mask.sum().clamp(min=1.0)
 
         weights = self.loss_weights
+        # Distil the field against the embeddings of the images already encoded
+        # this step, so it learns the manifold the encoder actually defines
+        # without any extra forward pass.
+        if self.use_dose_field and self.dose_field is not None:
+            field_targets = torch.cat(
+                [source_condition.ed.detach(), target_condition.ed.detach()], dim=0)
+            field_doses = torch.cat([source_dose, target_dose], dim=0)
+            field_anatomy = torch.cat([anatomy_label.view(-1)] * 2, dim=0)
+            field_pred = self.dose_field(field_doses, field_anatomy.to(field_doses.device))
+            losses["field"] = F.mse_loss(field_pred.float(), field_targets.float())
+        else:
+            losses["field"] = self._zero(prediction)
+
         losses["velocity"] = velocity_loss_per_sample.mean()
         losses["l1"] = F.l1_loss(prediction, target)
+        losses["mse"] = F.mse_loss(prediction.float(), target.float())
+        per_sample_mse = (
+            (prediction.float() - target.float()).pow(2).flatten(1).mean(dim=1)
+        )
+        # 1e-10 sits about two orders of magnitude below the cleanest slice seen
+        # (61 dB => 8e-7), so it floors genuine numerical zeros without shifting
+        # any real value.
+        losses["psnr"] = torch.log10(per_sample_mse + 1e-10).mean()
+        identity_mse = (
+            (source.float() - target.float()).pow(2).flatten(1).mean(dim=1).detach()
+        )
+        # Floor at 1e-4 (40 dB).  The identity error spans 1e-2 for lungs at 3%
+        # down to 8e-7 for abdomen at 88%, so an unfloored divisor amplifies the
+        # cleanest slices by ~1e6 and the term reached 2448 at initialisation
+        # with 15 overflows in the first 25 steps.  The floor caps the spread of
+        # per-slice weights at about 100x, which still equalises difficulty far
+        # better than plain MSE's 30000x tilt toward the hardest slices.
+        losses["relmse"] = (per_sample_mse / identity_mse.clamp(min=1e-4)).mean()
         losses["ssim"] = 1.0 - compute_ssim(prediction.clamp(0.0, 1.0), target.clamp(0.0, 1.0))
 
         needs_prediction_embedding = any(
@@ -439,8 +640,15 @@ class DoseFlowPipeline(nn.Module):
         ).mean()
 
         total = (
-            weights.velocity * losses["velocity"]
+            # Without this term the parametric dose field receives no gradient
+            # at all, and `predict()` would then query randomly initialised
+            # weights for every target embedding.
+            weights.field * losses["field"]
+            + weights.velocity * losses["velocity"]
             + weights.l1 * losses["l1"]
+            + weights.mse * losses["mse"]
+            + weights.psnr * losses["psnr"]
+            + weights.relmse * losses["relmse"]
             + weights.ssim * losses["ssim"]
             + weights.dose * losses["dose"]
             + weights.consistency * losses["consistency"]

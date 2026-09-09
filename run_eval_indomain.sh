@@ -39,6 +39,10 @@ fi
 echo ""
 
 # Activate environment
+# Installing cuda-nvcc into Dflow2 added a conda activation hook that reads
+# NVCC_PREPEND_FLAGS without a default, which aborts any script using `set -u`.
+export NVCC_PREPEND_FLAGS="${NVCC_PREPEND_FLAGS:-}"
+export NVCC_APPEND_FLAGS="${NVCC_APPEND_FLAGS:-}"
 source ~/miniconda3/etc/profile.d/conda.sh
 conda activate Dflow
 

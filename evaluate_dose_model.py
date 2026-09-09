@@ -239,7 +239,7 @@ def evaluate_protocol(pipeline: DoseFlowPipeline, loader: DataLoader,
         target_dose = batch["target_dose"].to(device)
         anatomy_label = batch["anatomy_label"].to(device)
 
-        with amp.autocast("cuda", enabled=use_amp):
+        with amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
             if protocol == "oracle":
                 target_ed = pipeline._encode_no_grad(target).ed
             else:

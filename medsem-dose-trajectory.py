@@ -68,12 +68,65 @@ def parse_args():
     parser.add_argument("--seed", type=int, default=42, help="Random seed.")
     parser.add_argument("--log_every", type=int, default=1000, help="Logging interval in optimization steps.")
     parser.add_argument("--no_residual_prediction", action="store_true", help="Compatibility flag; dose-flow always predicts velocity directly.")
+    parser.add_argument("--amp_dtype", type=str, default="bf16", choices=("bf16", "fp16"),
+                        help="Autocast dtype. bf16 keeps fp32's exponent range, which "
+                             "matters for losses whose gradient carries a 1/MSE factor.")
     parser.add_argument("--disable_amp", action="store_true", help="Disable mixed-precision training and inference.")
     parser.add_argument("--disable_checkpointing", action="store_true", help="Disable activation checkpointing in the trajectory U-Net.")
     parser.add_argument("--manifold_momentum", type=float, default=0.05, help="EMA momentum for online dose manifold centroids.")
 
+    parser.add_argument(
+        "--dataset_mode",
+        type=str,
+        default="archive",
+        choices=("archive", "continuous"),
+        help="'archive' reads the stored 20-dose grid. 'continuous' reads only "
+             "HDCT_npy and the real 25%% column and resynthesises every other "
+             "dose at load time, which makes dose continuous and stops the "
+             "noise realization being shared across the doses of a slice.",
+    )
+    parser.add_argument("--exclude_patients", type=str, default="",
+                        help="Comma-separated patient IDs to hold out of training.")
+    parser.add_argument("--min_dose", type=float, default=0.05)
+    parser.add_argument("--target_full_probability", type=float, default=0.6,
+                        help="Share of training pairs whose target is 100%%. Uniform "
+                             "pair sampling over the stored grid puts only ~19%% "
+                             "there, while inference is almost always X->100%%.")
+    parser.add_argument(
+        "--matched_probability", type=float, default=0.5,
+        help="Share of training items whose doses reuse one noise realization, "
+             "as the stored archive does. 1.0 reproduces the archive exactly and "
+             "makes pointwise source->target scoring at intermediate doses "
+             "well-posed; 0.0 forces genuine denoising. Only affects targets "
+             "below 100%%, since the 100%% target is the noiseless HDCT either way.")
+    parser.add_argument("--velocity_loss_mode", type=str, default="velocity",
+                        choices=("velocity", "displacement"),
+                        help="'displacement' weights the velocity error by the dose "
+                             "gap, making it scale-free in that gap and equal to the "
+                             "predicted-endpoint error. 'velocity' is the v1 form.")
+    parser.add_argument("--no_condition_norm", action="store_true",
+                        help="Disable standardisation of e_a/e_d before the U-Net's "
+                             "conditioning projections. Standardisation is on by "
+                             "default: it strips the large shared component that "
+                             "makes every embedding sit at cosine ~0.99 of every "
+                             "other, raising anatomy separation in e_a from +0.004 "
+                             "to +0.527.")
+    parser.add_argument("--base_d_state", type=int, default=4,
+                        help="Mamba SSM state width. Must match the checkpoint.")
+
     parser.add_argument("--lambda_velocity", type=float, default=1.0)
     parser.add_argument("--lambda_l1", type=float, default=1.0)
+    parser.add_argument("--lambda_mse", type=float, default=1.0)
+    parser.add_argument("--lambda_relmse", type=float, default=0.0,
+                        help="Weight on mean(per-slice MSE / identity MSE). Same "
+                             "difficulty-equalising effect as --lambda_psnr but with "
+                             "bounded gradients, so it trains stably under AMP.")
+    parser.add_argument("--lambda_psnr", type=float, default=0.0,
+                        help="Weight on mean log10(per-slice MSE), which is the "
+                             "reported mean-PSNR metric up to a constant factor. "
+                             "Unlike --lambda_mse it weights easy and hard slices "
+                             "equally, so the model stops trading already-clean "
+                             "inputs away for gains on noisy ones.")
     parser.add_argument("--lambda_ssim", type=float, default=1.0)
     parser.add_argument("--lambda_dose", type=float, default=0.0)
     parser.add_argument("--lambda_consistency", type=float, default=0.3)
@@ -100,10 +153,15 @@ def main():
         ed_dim=conditioner.expected_ed_dim,
         predict_residual=False,
         use_checkpoint=not args.disable_checkpointing,
+        base_d_state=args.base_d_state,
+        normalize_conditioning=not args.no_condition_norm,
     )
     weights = DoseFlowLossWeights(
         velocity=args.lambda_velocity,
         l1=args.lambda_l1,
+        mse=args.lambda_mse,
+        psnr=args.lambda_psnr,
+        relmse=args.lambda_relmse,
         ssim=args.lambda_ssim,
         dose=args.lambda_dose,
         consistency=args.lambda_consistency,
@@ -118,6 +176,7 @@ def main():
         available_doses=parse_available_doses(args.available_doses),
         loss_weights=weights,
         manifold_momentum=args.manifold_momentum,
+        velocity_loss_mode=args.velocity_loss_mode,
     )
     trainer = DoseTrajectoryTrainer(args, pipeline, pipeline_name="dose_flow")
     if args.is_train:

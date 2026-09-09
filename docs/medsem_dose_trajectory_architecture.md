@@ -2,7 +2,7 @@
 
 ## What this program does
 
-`medsem-dose-trajectory.py` is Phase 2. It trains or evaluates a model that moves a CT image from a lower radiation dose to a higher dose. It learns **velocity**—how pixels should change for a small dose increase—instead of learning only one enormous 5%-to-100% jump.
+`medsem-dose-trajectory.py` is Phase 2. It trains or evaluates a model that moves a CT image from a lower radiation dose to a higher dose. It learns **velociaty**—how pixels should change for a small dose increase—instead of learning only one enormous 5%-to-100% jump.
 
 For a five-year-old: a grainy CT is like a speckled drawing. The model learns lots of small “make this slightly cleaner” moves. It reads an anatomy card and a dose/noise card made by Phase 1, then takes those small moves until it reaches the desired dose.
 

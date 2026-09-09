@@ -34,7 +34,19 @@ class DoseTrajectoryTrainer:
             self.pipeline = torch.nn.DataParallel(self.pipeline)
         self.pipeline.to(self.device)
         self.use_amp = self.device.type == "cuda" and not bool(getattr(self.args, "disable_amp", False))
-        self.scaler = GradScaler(enabled=self.use_amp)
+        # fp16's exponent range is the binding constraint, not its mantissa.  A
+        # difficulty-equalising loss such as --lambda_psnr differentiates to a
+        # 1/MSE factor that reaches ~5e5 on a clean slice, which overflows fp16
+        # and makes the scaler skip the step; bf16 carries fp32's exponent range
+        # and does not.  GradScaler is only meaningful for fp16, so it is
+        # disabled under bf16 where there is nothing to rescale.
+        self.amp_dtype = (
+            torch.bfloat16
+            if str(getattr(self.args, "amp_dtype", "bf16")).lower() in ("bf16", "bfloat16")
+            else torch.float16
+        )
+        self.scaler = GradScaler(
+            enabled=self.use_amp and self.amp_dtype is torch.float16)
 
         self.checkpoint_root = os.path.join("checkpoints", self.args.name)
         self.sample_dir = os.path.join(self.checkpoint_root, "sample")
@@ -62,14 +74,7 @@ class DoseTrajectoryTrainer:
         self.train_loader = None
         self.test_loader = None
         if self.args.is_train:
-            train_dataset = DoseTrajectoryDataset(
-                phase="train512",
-                data_root=self.args.data_root,
-                available_doses=self.args.available_doses,
-                include_midpoint=not self.args.disable_midpoint,
-                slice_stride=self.args.slice_stride,
-                max_items=self.args.train_max_items,
-            )
+            train_dataset = self._build_train_dataset()
             self.train_loader = cycle(
                 DataLoader(
                     train_dataset,
@@ -81,6 +86,45 @@ class DoseTrajectoryTrainer:
                 )
             )
             self.logger.info("Training aligned dose groups=%d", len(train_dataset))
+
+    def _build_train_dataset(self):
+        """Pick the training source: the stored 20-dose grid, or synthesis.
+
+        `continuous` reads only HDCT_npy and the real 25% column and rebuilds
+        every other dose at load time.  That buys two things the stored archive
+        cannot give: dose becomes continuous instead of a 20-point grid, and the
+        noise realization stops being shared across the doses of a slice, which
+        in the stored archive makes dose transfer a deterministic shrinkage
+        toward the HDCT rather than a denoising problem.
+        """
+        mode = getattr(self.args, "dataset_mode", "archive")
+        if mode == "archive":
+            return DoseTrajectoryDataset(
+                phase="train512",
+                data_root=self.args.data_root,
+                available_doses=self.args.available_doses,
+                include_midpoint=not self.args.disable_midpoint,
+                slice_stride=self.args.slice_stride,
+                max_items=self.args.train_max_items,
+            )
+        if mode == "continuous":
+            from data.dose_noise_dataset import ContinuousDoseDataset
+
+            return ContinuousDoseDataset(
+                phase="train512",
+                data_root=self.args.data_root,
+                exclude_patients=str(getattr(self.args, "exclude_patients", "")).split(","),
+                min_dose=float(getattr(self.args, "min_dose", 0.05)),
+                target_full_probability=float(
+                    getattr(self.args, "target_full_probability", 0.6)),
+                matched_probability=float(
+                    getattr(self.args, "matched_probability", 0.5)),
+                include_midpoint=not self.args.disable_midpoint,
+                slice_stride=self.args.slice_stride,
+                max_items=self.args.train_max_items,
+                seed=self.args.seed,
+            )
+        raise ValueError(f"Unknown dataset_mode {mode!r}")
 
     def _build_test_loader(self):
         if self.test_loader is None:
@@ -153,7 +197,7 @@ class DoseTrajectoryTrainer:
 
     @torch.no_grad()
     def _predict_with_target_embedding(self, batch: Dict[str, object]) -> torch.Tensor:
-        with amp.autocast("cuda", enabled=self.use_amp):
+        with amp.autocast("cuda", dtype=self.amp_dtype, enabled=self.use_amp):
             pipeline_module = self.pipeline.module if isinstance(self.pipeline, torch.nn.DataParallel) else self.pipeline
             target_condition = pipeline_module._encode_no_grad(batch["target"])
             return pipeline_module.predict(
@@ -200,14 +244,16 @@ class DoseTrajectoryTrainer:
     def train(self) -> None:
         if self.train_loader is None:
             raise RuntimeError("Training loader is not initialized")
-        if self.args.resume_epoch is not None:
+        # `--resume_epoch` defaults to a real step number, so a fresh run would
+        # otherwise die trying to load a checkpoint that does not exist yet.
+        if self.args.resume_epoch is not None and int(self.args.resume_epoch) > 0:
             self.load(self.args.resume_epoch)
 
         progress = tqdm(total=self.args.train_num_steps, initial=self.step, desc=self.pipeline_name)
         while self.step < self.args.train_num_steps:
             batch = self._to_device(next(self.train_loader))
             self.pipeline.train()
-            with amp.autocast("cuda", enabled=self.use_amp):
+            with amp.autocast("cuda", dtype=self.amp_dtype, enabled=self.use_amp):
                 outputs = self.pipeline(batch)
                 total_loss = outputs["total"]
 

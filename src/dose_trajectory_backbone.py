@@ -46,6 +46,8 @@ class DoseConditionedUNet(nn.Module):
         predict_residual: bool = True,
         resnet_block_groups: int = 8,
         use_checkpoint: bool = True,
+        base_d_state: int = 4,
+        normalize_conditioning: bool = True,
     ) -> None:
         super().__init__()
         self.channels = channels
@@ -64,13 +66,38 @@ class DoseConditionedUNet(nn.Module):
             nn.SiLU(),
             nn.Linear(cond_dim, cond_dim),
         )
+        # The frozen encoder's embeddings sit in a very narrow cone: every e_a is
+        # at cosine ~0.99 of every other, because a large component is shared by
+        # all inputs and swamps the part that varies.  The anatomy signal is
+        # genuinely there -- nearest-centroid separates abdomen from lungs 12/12 --
+        # but it is only 0.4% of the embedding, so a linear projection sees almost
+        # a constant and the term acts as a bias rather than as information
+        # (measured std/mean of ea_mlp's output: 1.8%, against 14.1% for the
+        # explicit dose scalars).  Removing the shared component first raises the
+        # anatomy separation from +0.004 to +0.527, a 129x amplification.
+        #
+        # This does not rescue e_d, whose dose separation stays at ~0 either way;
+        # that one needs the encoder's dose objective fixed, since it never
+        # converged during pretraining.
+        self.normalize_conditioning = bool(normalize_conditioning)
+        if self.normalize_conditioning:
+            self.ea_norm: nn.Module = nn.BatchNorm1d(ea_dim)
+            self.ed_norm: nn.Module = nn.BatchNorm1d(ed_dim)
+        else:
+            self.ea_norm = nn.Identity()
+            self.ed_norm = nn.Identity()
         self.ea_mlp = nn.Linear(ea_dim, cond_dim)
         self.ed_source_mlp = nn.Linear(ed_dim, cond_dim)
         self.ed_target_mlp = nn.Linear(ed_dim, cond_dim)
 
         self.downs = nn.ModuleList([])
         self.ups = nn.ModuleList([])
-        base_d_state = 16
+        # Sizes every Mamba block's SSM state, so it must match the value a
+        # checkpoint was trained with or load_state_dict fails on the mamba
+        # A_logs / x_proj shapes.  It was previously hardcoded here and drifted
+        # away from the released checkpoints; it is a constructor argument now so
+        # the value travels with the caller instead.
+        base_d_state = int(base_d_state)
         num_resolutions = len(in_out)
 
         for index, (dim_in, dim_out) in enumerate(in_out):
@@ -149,9 +176,9 @@ class DoseConditionedUNet(nn.Module):
         )
         return (
             self.dose_mlp(dose_features)
-            + self.ea_mlp(e_a.float())
-            + self.ed_source_mlp(e_d_source.float())
-            + self.ed_target_mlp(e_d_target.float())
+            + self.ea_mlp(self.ea_norm(e_a.float()))
+            + self.ed_source_mlp(self.ed_norm(e_d_source.float()))
+            + self.ed_target_mlp(self.ed_norm(e_d_target.float()))
         )
 
     def forward(

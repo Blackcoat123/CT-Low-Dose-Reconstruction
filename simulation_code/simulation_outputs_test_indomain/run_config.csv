@@ -1,9 +1,9 @@
 key,value
-hdct_root,/DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/HDCT
-ldct_root,/DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT
-output_root,/DATA/grp9/CT-Low-Dose-Reconstruction/simulation_code/Mayo_2020/LDCT_Simulated_Test_InDomain
+hdct_root,/home/d22001/Dose-Flow/HDCT
+ldct_root,/home/d22001/Dose-Flow/LDCT
+output_root,/home/d22001/Dose-Flow/LDCT_Simulated_Test_InDomain
 test_doses,"66%,33%,11%,3%"
 training_doses,"5%,10%,15%,20%,25%,30%,35%,40%,45%,50%,55%,60%,65%,70%,75%,80%,85%,90%,95%,100%"
 real_ldct_dose,0.25
 n_patients,10
-timestamp,20260813_053732
+timestamp,20260903_024101

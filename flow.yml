@@ -1,4 +1,4 @@
-name: Dflow
+name: Dflow1
 channels:
   - defaults
   - https://repo.anaconda.com/pkgs/main

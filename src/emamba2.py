@@ -13,6 +13,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.checkpoint as checkpoint
+
+from .selective_scan_ref import selective_scan_easy as selective_scan_ref
 from einops import rearrange, repeat
 from timm.models.layers import DropPath, trunc_normal_
 from timm.models.registry import register_model
@@ -23,16 +25,35 @@ from timm.models.registry import register_model
 try:
     "sscore acts the same as mamba_ssm"
     SSMODE = "sscore"
-    if torch.__version__ > '2.0.0':
-        from selective_scan_vmamba_pt202 import selective_scan_cuda_core
-    else:
-        from selective_scan_vmamba import selective_scan_cuda_core
+    # VMamba's setup.py installs the kernel as a TOP-LEVEL module named
+    # `selective_scan_cuda_core`.  The two names below are wrappers that a
+    # previous packaging step happened to provide; importing only those meant a
+    # correctly built kernel still looked absent.  Try the real module first.
+    try:
+        import selective_scan_cuda_core
+    except ImportError:
+        if torch.__version__ > '2.0.0':
+            from selective_scan_vmamba_pt202 import selective_scan_cuda_core
+        else:
+            from selective_scan_vmamba import selective_scan_cuda_core
 except Exception as e:
+    # The compiled kernel is named for the torch it was built against
+    # (`..._pt202` = PyTorch 2.0.2) and a CUDA extension is ABI-bound to that
+    # version, so it cannot load under a different one.  The previous handler
+    # set SSMODE="fallback", whose branch below was `out = u` -- the scan
+    # returned its input and every SSM parameter got a None gradient.  The
+    # warning called it "the slower Python selective scan path", which it was
+    # not.  `selective_scan_ref` is the authors' real chunked implementation.
     warnings.warn(
-        f"{e}. Falling back to the slower Python selective scan path.",
+        f"{e}. Using the reference PyTorch selective scan. It is numerically "
+        f"equivalent to the kernel (max|diff| 1.1e-05) but MUCH slower at real "
+        f"sequence lengths: the safe chunk size collapses to 1-5 there, so it "
+        f"runs thousands of sequential steps and measures 1000-8500x slower "
+        f"(1340 ms vs 0.28 ms at L=65536). Correct for a smoke test; build the "
+        f"CUDA kernel (build_selective_scan.sh) before training.",
         RuntimeWarning,
     )
-    SSMODE = "fallback"
+    SSMODE = "ref"
     selective_scan_cuda = None
     # from mamba_ssm.ops.selective_scan_interface import selective_scan_fn, selective_scan_ref
 
@@ -123,6 +144,50 @@ def print_jit_input_names(inputs):
 
 
 
+def _safe_chunksize(delta, A, delta_bias, delta_softplus,
+                    budget=15.0, minimum=1, maximum=64):
+    """Largest chunk whose accumulated decay stays inside a safe exponent range.
+
+    The chunked closed form multiplies by exp(A * sum(delta)) over the chunk and
+    divides by the same quantity, so the usable chunk length is set by how fast
+    that decays -- not by anything fixed.  In this U-Net `d_state` doubles per
+    level, so max|A| runs 4, 8, 16, 32 and the decay per step varies 8x between
+    the shallowest and deepest blocks.  Measured on a real forward pass, a chunk
+    of 64 costs 6.4 nats at the top level and 43 at the bottom, where fp32
+    overflows and the whole forward goes non-finite.
+
+    Sizing the chunk from the tensors themselves keeps every level inside the
+    budget.  15 nats leaves headroom over the ~88 where fp32 exp overflows,
+    because the backward pass squares some of these terms.
+    """
+    with torch.no_grad():
+        scaled = delta
+        if delta_bias is not None:
+            scaled = scaled + delta_bias.view(1, -1, 1)
+        if delta_softplus:
+            scaled = F.softplus(scaled)
+        per_step = float(scaled.mean()) * float(A.abs().max())
+    if not math.isfinite(per_step) or per_step <= 0:
+        return minimum
+    return int(min(maximum, max(minimum, budget / per_step)))
+
+
+def selective_scan_fn(u, delta, A, B, C, D=None, delta_bias=None,
+                      delta_softplus=False, nrows=1):
+    """Dispatch to the CUDA kernel, or to the reference scan under autograd.
+
+    The reference implementation is plain torch ops, so it must NOT be wrapped in
+    a custom autograd.Function -- doing so would discard the graph it builds and
+    require a hand-written backward, which is exactly the bug being fixed here.
+    """
+    if SSMODE == "ref":
+        return selective_scan_ref(
+            u, delta, A, B, C, D, delta_bias, delta_softplus,
+            chunksize=_safe_chunksize(delta, A, delta_bias, delta_softplus))
+    return SelectiveScan.apply(
+        u, delta, A, B, C, D, delta_bias, delta_softplus, nrows)
+
+
 class SelectiveScan(torch.autograd.Function):
     
     @staticmethod
@@ -150,8 +215,11 @@ class SelectiveScan(torch.autograd.Function):
             C = C.unsqueeze(dim=1)
             ctx.squeeze_C = True
         
-        if SSMODE == "fallback":
-            out = u
+        if SSMODE == "ref":
+            # Differentiated by autograd, so this Function must not intercept
+            # the backward pass; `_ref_forward` re-runs it with grad enabled.
+            out = selective_scan_ref(
+                u, delta, A, B, C, D, delta_bias, delta_softplus)
             x = u
         elif SSMODE == "mamba_ssm":
             out, x, *rest = selective_scan_cuda.fwd(u, delta, A, B, C, D, None, delta_bias, delta_softplus)
@@ -168,9 +236,11 @@ class SelectiveScan(torch.autograd.Function):
         if dout.stride(-1) != 1:
             dout = dout.contiguous()
         
-        if SSMODE == "fallback":
-            du = dout
-            ddelta = dA = dB = dC = dD = ddelta_bias = None
+        if SSMODE == "ref":
+            raise RuntimeError(
+                "SelectiveScan.backward reached under SSMODE='ref'. The reference "
+                "path is differentiated by autograd and must be called through "
+                "selective_scan_fn, not SelectiveScan.apply.")
         elif SSMODE == "mamba_ssm":
             du, ddelta, dA, dB, dC, dD, ddelta_bias, *rest = selective_scan_cuda.bwd(
                 u, delta, A, B, C, D, None, delta_bias, dout, x, None, None, ctx.delta_softplus,
@@ -356,7 +426,7 @@ def cross_selective_scan(
     delta_bias = dt_projs_bias.view(-1).to(torch.float)
     
     def selective_scan(u, delta, A, B, C, D=None, delta_bias=None, delta_softplus=True, nrows=1):
-        return SelectiveScan.apply(u, delta, A, B, C, D, delta_bias, delta_softplus, nrows)
+        return selective_scan_fn(u, delta, A, B, C, D, delta_bias, delta_softplus, nrows)
     
     ys: torch.Tensor = selective_scan(
         xs, dts, As, Bs, Cs, Ds, delta_bias, delta_softplus, nrows,
