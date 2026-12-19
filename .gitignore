@@ -1,0 +1,162 @@
+# ============================================
+# Block EVERYTHING by default, then whitelist
+# ============================================
+*
+
+# --- Whitelist Python files ---
+!*.py
+
+# --- Whitelist shell scripts ---
+!*.sh
+
+# --- Whitelist config/docs ---
+!*.yml
+!*.yaml
+!*.md
+!.gitignore
+
+# --- Whitelist directories (needed for git to traverse) ---
+!src/
+!data/
+!datasets/
+!datasets/generation/
+!visualization_code/
+!simulation_code/
+!docs/
+
+# ============================================
+# Always ignore these, even if whitelisted above
+# ============================================
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Large data / model files
+*.pt
+*.pth
+*.npy
+*.npz
+*.zip
+*.tar
+*.tar.gz
+*.h5
+*.hdf5
+
+# Checkpoints and output directories
+checkpoints/
+pretrain_output*/
+eval_results/
+pretrain_output_balanced*/
+
+# Logs and error files
+*.log
+*.err
+
+# Images
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Misc
+*.orig
+a.txt
+com.txt
+test.ipynb
+.codex
+.claude/
+.agents/
+
+# --- Results and notes worth keeping in the repository (small CSV/text) ---
+!evaluation_results/
+!evaluation_results/bestckpt_v8/
+!evaluation_results/bestckpt_v8/*.csv
+!evaluation_results/doses_v8_ep120000/
+!evaluation_results/doses_v8_ep120000/*.csv
+!evaluation_results/sweep_v6_ep30000/
+!evaluation_results/sweep_v6_ep30000/*.csv
+!evaluation_results/mig_*/
+!evaluation_results/mig_*/*.csv
+!evaluation_results/full_v8_ep120000/
+!evaluation_results/full_v8_ep120000/*.csv
+!evaluation_results/boundary_vs_full_*/
+!evaluation_results/boundary_vs_full_*/*.csv
+!simulation_code/
+!simulation_code/scale_cache.json
+!docs/
+!*.txt
+
+# --- Never commit these even if a rule above matches ---
+*.pt
+*.pth
+*.npy
+*.npz
+*.log
+*.err
+logs/
+checkpoints
+pretrain_output*/
+visualization_code/pretrain_output*/
+simulation_code/Mayo_2016
+eval_results/
+__pycache__/
+
+# --- baselines (evaluators + small result tables) and the manuscript ---
+!baselines/
+!baselines/*/
+!baselines/*/*/
+!baselines/**/*.csv
+!baselines/**/*.txt
+!paper/
+!paper/*.tex
+!paper/*.bib
+!paper/*.cls
+!paper/*.bst
+!paper/*.sty
+!paper/main.pdf
+!paper/figs/
+!paper/figs/*.pdf
+!paper/thumbnails/
+!paper/thumbnails/*.jpeg
+!DATASET.md
+!LICENSE
+paper/pages/
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.out
+paper/*.spl
+paper/*.xdv
+paper/*.log
+paper/cas-*-sample.*
+paper/cas-sc-template.tex
+paper/Main.tex
+paper/README
+paper/manifest.txt
+!scripts/
+!scripts/*.sh
+!docs/
+!docs/*.md
+!environment.yml
+PAPER_CONTEXT.md
+!paper/figs/*.png
+!evaluation_results/compare_v5ep25000_v6ep7500/
+!evaluation_results/compare_v5ep25000_v6ep7500/*.csv
+!evaluation_results/split_v4_*/
+!evaluation_results/split_v4_*/*.csv

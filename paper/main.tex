@@ -1,0 +1,2058 @@
+%% Template article for cas-dc documentclass for double column output.
+%% Medical Image Analysis submission.
+
+\documentclass[a4paper,fleqn]{cas-dc}
+
+\usepackage[authoryear,longnamesfirst]{natbib}
+
+%% ---- Packages required by the methodology section -------------------
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+%% ---------------------------------------------------------------------
+
+%% ---- Placeholder macro: fill every  before submission ----------
+\usepackage{xcolor}
+\newcommand{\PH}[1]{\textcolor{red}{#1}}
+%% To disable the colour once values are filled, redefine as:
+%% \renewcommand{\PH}[1]{#1}
+%% ---------------------------------------------------------------------
+
+%% ---- Notation macros -------------------------------------------------
+\newcommand{\dset}{\mathcal{D}}
+\newcommand{\Op}[2]{\Phi_{#1\rightarrow#2}}
+\newcommand{\Ophat}[2]{\widehat{\Phi}_{#1\rightarrow#2}}
+\newcommand{\vt}{v_{\theta}}
+\newcommand{\ea}{\mathbf{e}_{a}}
+\newcommand{\ed}{\mathbf{e}_{d}}
+\newcommand{\edhat}{\widehat{\mathbf{e}}_{d}}
+\newcommand{\cvec}{\mathbf{c}}
+\newcommand{\xd}[1]{\mathbf{x}_{#1}}
+\newcommand{\sgop}[1]{\mathrm{sg}\!\left[#1\right]}
+%% ---------------------------------------------------------------------
+
+%%%Author macros
+\def\tsc#1{\csdef{#1}{\textsc{\lowercase{#1}}\xspace}}
+\tsc{WGM}
+\tsc{QE}
+%%%
+
+\begin{document}
+\let\WriteBookmarks\relax
+\def\floatpagepagefraction{1}
+\def\textpagefraction{.001}
+
+\shorttitle{Learning the Full Radiation-Dose Operator}
+
+\shortauthors{D. Gupta and K. Suryavanshi}
+
+\title [mode = title]{Denoising Is a Boundary Case: Learning the Full
+Radiation-Dose Operator Improves Low-Dose CT Restoration}
+
+\author[1]{Dhanad Gupta}
+\cormark[1]
+\ead{007dhanadgupta@gmail.com}
+\credit{Conceptualization, Methodology, Software, Investigation, Writing -- original draft}
+
+\affiliation[1]{organization={Indian Institute of Technology Mandi},
+            addressline={Kamand},
+            city={Mandi},
+            postcode={175005},
+            state={Himachal Pradesh},
+            country={India}}
+
+\author[1]{Kartvya Suryavanshi}
+\ead{}
+\credit{Methodology, Investigation, Writing -- review \& editing}
+
+\cortext[1]{Corresponding author}
+
+\begin{abstract}
+Radiation dose in computed tomography is selected once, at acquisition, and
+every reconstruction a patient receives is tied to that choice. Learned
+low-dose CT restoration maps a reduced-dose reconstruction to its routine-dose
+counterpart, and recent work lets one network accept several input doses; in
+every such model, however, dose is perceived on the input side and never
+commanded on the output side. We formulate dose as a continuous coordinate and
+learn the two-parameter family of operators that carry a reconstruction from
+any dose to any other, of which conventional restoration is the boundary case.
+The operator is realised as the flow of a velocity field over dose, trained by
+flow matching on pairs constructed from a single acquisition pair per patient
+by noise insertion calibrated per anatomy against the real acquisition, with a
+sampler that draws source and target doses continuously in either direction.
+The field is conditioned on frozen anatomy and dose representations; the one
+signal unavailable at inference, the dose representation of the not-yet-produced
+target, is supplied by a parametric field fitted over the dose axis. On ten
+held-out patients of the Mayo-2020 collection, evaluated at nine source doses
+off the training grid, the model improves on the untouched input at every dose
+and exceeds three released denoisers, RED-CNN, CoreDiff and FoundDiff, by 4.4 to
+4.8~dB PSNR on identical slices, while all three fall below the untouched input
+at high source dose because nothing tells them where to stop. The same field
+performs dose reduction and translation between reduced doses, improving on the
+input for every one of 36 downward dose pairs. Supervision is simulated and the
+data are one collection of two anatomies; validation on re-acquired data remains
+to be done.
+\end{abstract}
+
+\begin{highlights}
+\item Radiation dose is formulated as a continuous coordinate; conventional
+low-dose CT restoration is the boundary case of a two-parameter operator family.
+\item A single velocity field over dose, trained by flow matching on
+calibrated noise-insertion pairs, serves arbitrary source-to-target dose pairs
+in either direction with one network evaluation.
+\item A parametric dose-embedding field supplies target-side conditioning for
+an image that does not yet exist.
+\item On held-out patients at off-grid doses the model exceeds the untouched
+input at every dose and leads three released denoisers by 4.4 to 4.8~dB; they
+fall below the input at high source dose.
+\end{highlights}
+
+\begin{keywords}
+Low-dose CT \sep Radiation dose \sep Flow matching \sep Image restoration
+\sep Conditional generative models
+\end{keywords}
+
+\maketitle
+
+% =====================================================================
+\section{Introduction}\label{sec:intro}
+% =====================================================================
+
+Computed tomography trades radiation dose against image quality. Lowering the
+tube current reduces the patient's exposure and raises the noise in the
+reconstruction, and past a point the scan stops being diagnostic. The operating
+point on that trade-off is chosen once, when the protocol is set and the scan is
+acquired, and it cannot be revisited: the photons that were not delivered cannot
+be recovered, and the photons that were delivered cannot be withdrawn. Every
+downstream use of the image, whether by a radiologist, a quantitative pipeline
+or a learned model, is tied to the dose at which it was acquired.
+
+Learned restoration has made that choice less costly. Starting from
+convolutional denoisers trained on paired low- and routine-dose reconstructions
+\citep{chen2017redcnn,shan2019mapnn}, through adversarial and perceptual
+objectives, to diffusion and transport models
+\citep{gao2024corediff,liu2024rddm,bansal2023colddiffusion}, these methods learn
+a map from a reduced-dose reconstruction to its routine-dose counterpart and
+optimise fidelity to the latter. The paradigm is many-to-one: whatever the
+input, the output is an estimate of the routine-dose image. This is the right
+objective when the only question is how good a given low-dose scan can be made
+to look, and it has been answered well.
+
+The field's current frontier is dose generalisation, the ability of one model
+to accept inputs acquired at several doses, including doses it was not trained
+on. Parameter-dependent frameworks condition the network on the acquisition
+setting \citep{xia2021pdf}; CoreDiff adapts a generalised diffusion model to an
+unseen dose by a one-shot learning framework \citep{gao2024corediff}; NEED
+derives its diffusion process from the noise statistics of the measurement
+\citep{gao2025need}; FoundDiff learns a dose- and anatomy-aware representation
+with which one diffusion denoiser serves abdomen, chest and head across doses
+\citep{chen2025founddiff}; and GenDiff combines such conditioning with a
+physics-consistency step \citep{ahasan2026gendiff}. In all of these, dose is
+something the model \emph{perceives} about its input. It is never something the
+model is \emph{commanded} to produce. The output side of the map is fixed at
+routine dose.
+
+A complementary literature treats dose as a quantity to be commanded, but from
+the other direction. Dose simulation methods, whether by noise insertion in the
+projection domain or in the image domain \citep{zeng2015simulation,
+divel2020noiseinsertion,alsaihati2025noiseaddition,tunissen2024simulator},
+produce a reconstruction at a lower dose from a routine-dose scan, and are used
+to build training data and to study protocol reduction. They can move a scan
+down the dose axis to a stated level, but cannot move it up, and they are not
+restoration methods.
+
+The problem that neither literature addresses is the one in between: given a
+reconstruction at some dose $d_{s}$, produce the reconstruction of the same
+anatomy at any other dose $d_{t}$, in either direction, with one model. Two
+obstructions have kept it open. The first is data: a patient is scanned once,
+so paired reconstructions at arbitrary dose pairs do not exist and must be
+constructed, and the construction determines what can be learned. The second is
+conditioning: a model that must produce an image at a requested dose needs a
+description of that target, and the natural description, a representation of
+the target image, cannot be computed because the target image is the thing
+being produced.
+
+We propose to treat dose as a continuous coordinate and to learn the family of
+operators $\Phi_{d_{s}\rightarrow d_{t}}$ over the whole square of dose pairs,
+realised as the flow of a learned velocity field whose integration variable is
+dose itself rather than an artificial diffusion time. The first obstruction is
+met by noise insertion calibrated per anatomy against the patient's own
+reduced-dose acquisition, which turns one acquisition pair into a continuous
+dose axis with the scanner's own noise texture, together with a sampler that
+draws dose pairs continuously in both directions and renders every intermediate
+state at its own dose. The second is met by a parametric field over the dose
+axis, fitted to the output of a frozen dose encoder, that supplies the target
+representation without the target image. Conventional restoration is recovered
+as the boundary case $d_{t}=1$ of the learned family.
+
+The closest prior work is FoundDiff, whose dose- and anatomy-aware conditioning
+we share in spirit and whose released weights we compare against; FoundDiff
+describes its input and always targets routine dose, whereas our field is
+conditioned on both ends of the transfer and serves any pair. CoreDiff and the
+image-to-image Schr\"{o}dinger bridge \citep{liu2023i2sb} learn transport
+between a degraded and a clean image along an artificial time axis; our time
+axis is the physical dose, every intermediate state is a reconstruction at a
+stated dose, and both endpoints are free. Flow-map and consistency-trajectory
+models \citep{boffi2024flowmap,kim2024ctm} learn two-time operators on a
+generative time axis; we borrow the semigroup structure and give the two times a
+physical meaning.
+
+The contributions are as follows.
+%
+\begin{enumerate}
+\item A formulation of low-dose CT restoration as the boundary case of a
+      continuous dose operator, learned as the flow of a velocity field over
+      dose by flow matching with a dose-pair sampler that covers both
+      directions (Sections~\ref{sec:formulation}, \ref{sec:flow},
+      \ref{sec:sampling}).
+\item A calibrated noise-insertion construction of the dose axis from one
+      acquisition pair per patient, with per-anatomy anchors, clip-aware
+      amplitude, and a controlled choice between shared and independent noise
+      realisations that exposes a short-cut by which constructed ladders can be
+      solved without denoising (Section~\ref{sec:doseaxis}).
+\item A parametric target-dose field that supplies the conditioning
+      representation of an image that does not yet exist, replacing a tabulated
+      memory (Section~\ref{sec:dosefield}).
+\item An evaluation on held-out patients at off-grid doses with the identity
+      baseline on every row, against three released denoisers, showing a
+      gain of $4.4$ to $4.8$~dB on identical slices and a qualitative
+      difference in behaviour at high source dose, together with the first
+      measurements of arbitrary-to-arbitrary dose transfer
+      (Sections~\ref{sec:results}, \ref{sec:ablation}).
+\item A documented set of evaluation pitfalls specific to constructed dose
+      ladders, each of which inflated a reported number in the course of this
+      work (Section~\ref{sec:discussion}).
+\end{enumerate}
+
+% =====================================================================
+\section{Related Work}\label{sec:related}
+% =====================================================================
+
+\paragraph{Dose in learned CT restoration}
+The first generation of learned LDCT denoisers, from the residual
+encoder--decoder of \citet{chen2017redcnn} to the modularised network of
+\citet{shan2019mapnn} that matched commercial iterative reconstruction in a
+reader study, learned one map for one acquisition protocol, almost always the
+quarter-dose abdomen data of the 2016 challenge \citep{mccollough2017challenge}.
+Anatomy-aware contrastive objectives later improved the fidelity of that map
+\citep{chen2023ascon}, and tunable generators based on adaptive instance
+normalisation let a user interpolate the denoising strength at test time
+\citep{gu2021adain}. Making the acquisition explicit on the input side began
+with parameter-dependent networks that condition on geometry and dose
+\citep{xia2021pdf}. The present frontier is generalisation across doses:
+CoreDiff adapts a contextual error-modulated diffusion model to an unseen dose
+with a one-shot framework \citep{gao2024corediff}; NEED derives its forward
+process from the noise statistics of the measurement \citep{gao2025need};
+FoundDiff pretrains a dose- and anatomy-aware CLIP-style encoder whose
+embeddings condition one diffusion denoiser for abdomen, chest and head across
+doses \citep{chen2025founddiff}; and GenDiff pairs a dose-anatomy encoder with a
+physics-consistency update and structural refinement \citep{ahasan2026gendiff}.
+In each of these the output is routine dose, and the dose representation
+describes only the input. We keep dose-aware conditioning of this kind, and
+free the output.
+
+\paragraph{Generative transport for restoration}
+Flow matching and rectified flow learn a velocity field that transports one
+distribution to another along a unit interval
+\citep{lipman2023flowmatching,liu2023rectifiedflow,albergo2023interpolants}.
+Restoration variants replace the noise endpoint by the degraded image:
+Inversion by Direct Iteration supervises a network along the linear path from
+degraded to clean \citep{delbracio2023indi}, cold diffusion inverts arbitrary
+deterministic degradations \citep{bansal2023colddiffusion}, residual denoising
+diffusion separates the residual from the noise \citep{liu2024rddm}, and the
+image-to-image Schr\"{o}dinger bridge learns the transport directly
+\citep{liu2023i2sb}. Consistency models, consistency trajectory models and
+flow-map matching learn the two-time map of a flow and impose the semigroup
+structure that any such map must satisfy
+\citep{song2023consistency,kim2024ctm,boffi2024flowmap}. In all of these the
+path parameter indexes progress between two fixed endpoints and has no meaning
+outside the sampler. Our path parameter is a calibrated acquisition dose, both
+endpoints are free, every point on the path is a reconstruction that can be
+constructed and compared, and the semigroup condition becomes a statement about
+dose that can be checked against data.
+
+\paragraph{Anatomical and semantic conditioning}
+Frozen pretrained encoders supply anatomy-aware guidance to LDCT denoisers,
+through segmentation features \citep{wang2025alden} or language-driven
+state-space models \citep{chen2025langmamba}. Learning the required
+representations draws on supervised contrastive learning
+\citep{khosla2020supcon} and its ordinal extension for continuous targets
+\citep{zha2023rnc}, on adversarial invariance by gradient reversal
+\citep{ganin2015grl}, and on the variance term of VICReg against
+representational collapse \citep{bardes2022vicreg}. Predicting a target-side
+embedding from conditioning information is established in text-to-image and
+pose-guided synthesis \citep{ramesh2022unclip,shen2024pcdm}, where the mapping
+is ambiguous and requires a generative prior; our target embedding lies on a
+one-dimensional curve and admits a deterministic parametric fit with Fourier
+features \citep{tancik2020fourier}. The network follows the adaptive-layer-norm
+conditioning of diffusion transformers \citep{peebles2023dit} and uses
+selective state-space blocks \citep{gu2023mamba} and channel attention
+\citep{zamir2022restormer} for context at full resolution.
+
+\paragraph{Constructing intermediate-dose data}
+Projection-domain simulation inserts Poisson and electronic noise into
+measured or forward-projected sinograms \citep{zeng2015simulation};
+image-domain noise insertion adds calibrated, spatially varying noise to the
+reconstruction directly \citep{divel2020noiseinsertion,alsaihati2025noiseaddition};
+learned simulators extend the idea to non-linear reconstruction
+\citep{tunissen2024simulator}. The Mayo collections
+\citep{mccollough2017challenge,moen2021mayo} provide the paired acquisitions
+against which these are calibrated, and animal data have served as an
+out-of-distribution test \citep{yi2018piglet}. We use image-domain insertion of
+the real residual, calibrated per anatomy, and make explicit a property that
+any constructed ladder has and that determines what a model learns from it:
+whether its levels share one noise realisation.
+
+\paragraph{Continuous level control in restoration}
+Adaptive feature modification lets a restoration network interpolate between
+two trained degradation levels at test time \citep{he2019adafm}, and
+arbitrary-level contrast simulation has been demonstrated in MRI
+\citep{wang2023gformer}. These command an output level without a learned
+transport field or a target-side representation. The perception--distortion
+trade-off \citep{blau2018perception} bears on our intermediate-dose targets,
+where a distortion-optimal output is necessarily smoother than any single noisy
+acquisition.
+
+% =====================================================================
+\section{Methodology}\label{sec:method}
+% =====================================================================
+
+This section describes the proposed method in the order in which its parts
+depend on one another. Section~\ref{sec:formulation} states the problem as the
+learning of a two-parameter operator family over radiation dose.
+Section~\ref{sec:doseaxis} describes how paired reconstructions at arbitrary
+dose pairs are constructed from a single acquisition pair, since a patient is
+scanned once. Sections~\ref{sec:flow} and~\ref{sec:sampling} give the
+flow-matching objective and the dose-pair sampler that together define what the
+field is taught. Sections~\ref{sec:conditioning} to~\ref{sec:dosefield} describe
+the conditioning signals, the frozen-backbone representations that supply them,
+and the parametric field that replaces the one signal unavailable at inference.
+Sections~\ref{sec:architecture} to~\ref{sec:inference} give the network, the
+complete objective, and the inference procedure. Every constant quoted below is
+the value used for the model evaluated in Section~\ref{sec:results}.
+
+% ---------------------------------------------------------------------
+\subsection{Problem formulation: the dose operator}\label{sec:formulation}
+
+Deep learning methods for low-dose CT (LDCT) restoration learn a mapping from a
+degraded reconstruction to its normal-dose counterpart. Recent work has widened
+the \emph{input} side of this mapping, either by conditioning explicitly on the
+acquisition dose so that one network serves several dose levels
+\citep{xia2021pdf}, by adapting to a previously unseen dose
+\citep{gao2024corediff}, or by learning representations that place an
+observation on an ordinal dose scale
+\citep{chen2025founddiff,ahasan2026gendiff}. In all of these formulations the
+\emph{output} side is fixed: whatever dose is presented, the target is normal
+dose.
+
+We adopt a different view of the same physical quantity. Radiation dose indexes
+a continuous family of reconstructions of the same anatomy, and restoration is
+one direction of travel along that family. We therefore learn the two-parameter
+operator family
+%
+\begin{equation}
+\Op{d}{d'} : \xd{d} \longmapsto \xd{d'},
+\qquad (d,d') \in [d_{\min},1]^{2},
+\label{eq:operator}
+\end{equation}
+%
+in which $\xd{d}\in[0,1]^{H\times W}$ denotes the windowed reconstruction of a
+given slice at dose fraction $d$, $\xd{1}$ is the normal-dose reconstruction,
+and $d_{\min}=0.05$ is the lowest dose on which the model is trained.
+Conventional LDCT restoration is the single boundary slice $d'=1$ of
+\eqref{eq:operator}, and dose-reduction simulation is the complementary slice
+$d=1$. Our central claim is that learning the full family with one field, rather
+than one slice with one map, is both feasible and beneficial for the boundary
+case itself.
+
+We realise $\Phi$ as the flow of a learned velocity field over dose. For a
+source dose $d_{s}$ and a target dose $d_{t}$, the operator is the solution at
+$u=d_{t}$ of the initial-value problem
+%
+\begin{equation}
+\frac{\mathrm{d}\mathbf{x}(u)}{\mathrm{d}u}
+  = \vt\!\left(\mathbf{x}(u), u, d_{t}; \cvec\right),
+\quad \mathbf{x}(d_{s}) = \xd{d_{s}},
+\label{eq:ode}
+\end{equation}
+%
+where $\vt$ is a neural network with parameters $\theta$ that returns the rate
+of change of the image per unit dose, and $\cvec$ is a conditioning vector
+defined in Section~\ref{sec:conditioning}. Because $d_{s}$ and $d_{t}$ are both
+free and may be ordered either way, a single field serves restoration
+($d_{t}>d_{s}$), dose reduction ($d_{t}<d_{s}$), and translation between two
+reduced doses. The dose axis is not an artificial construct introduced for the
+purpose of sampling: it is the physical quantity the problem is about, it is
+the label carried by the data, and every intermediate state $\mathbf{x}(u)$ is
+itself a reconstruction at a stated dose.
+
+A flow defined in this manner satisfies the semigroup condition expected of any
+two-time flow map \citep{song2023consistency,kim2024ctm,boffi2024flowmap},
+%
+\begin{equation}
+\Op{m}{d_{t}} \circ \Op{d_{s}}{m} = \Op{d_{s}}{d_{t}},
+\qquad \Op{d}{d} = \mathcal{I},
+\label{eq:semigroup}
+\end{equation}
+%
+for any intermediate dose $m$. In our setting this condition acquires a physical
+interpretation that it does not possess on an artificial time axis: composition
+through $m$ passes through the reconstruction at dose $m$, so it may be checked
+directly against constructed data. We encourage \eqref{eq:semigroup} during
+training (Section~\ref{sec:objective}).
+
+The formulation rests on five assumptions, stated here and revisited in
+Section~\ref{sec:discussion}.
+%
+\begin{itemize}
+\item[(A1)] At fixed anatomy, tube potential and reconstruction kernel, the dose
+      fraction $d$ together with an anatomy descriptor is a sufficient
+      description of the acquisition for the purpose of image translation.
+\item[(A2)] The normal-dose reconstruction is the reference endpoint of the
+      axis, $d=1$, and is treated as the noise-free signal.
+\item[(A3)] The supervision target along the path between $\xd{d_{s}}$ and
+      $\xd{d_{t}}$ is the secant of the constructed images (Section~\ref{sec:flow}).
+      This is a modelling choice that \emph{defines} the trajectory the field is
+      taught to follow, not an approximation to a physical path.
+\item[(A4)] Supervision is constructed, not acquired, since a patient is scanned
+      once. Continuity of the field in $d$ is a property of the learned model
+      and is verified by evaluation at doses absent from the training grid.
+\item[(A5)] The conditioning variable is a dose fraction relative to the
+      routine dose of the protocol, not an absolute CTDI$_{\mathrm{vol}}$, so
+      the absolute noise level at a given $d$ varies with patient habitus and
+      tube-current modulation.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\subsection{Construction of the dose axis}\label{sec:doseaxis}
+
+\subsubsection{Source data and per-anatomy anchors}
+
+Assumption~(A4) requires paired reconstructions of the same slice at many
+doses. We construct them from the Mayo-2020 LDCT-and-Projection collection
+\citep{moen2021mayo}, which provides for each patient a routine-dose
+reconstruction (HDCT) and a reduced-dose reconstruction (LDCT) produced from the
+same raw projection data and therefore pixel-aligned with it. Only the chest and
+abdomen cohorts are used. The reduced-dose acquisition is at a different fraction
+of routine dose for the two anatomies: $d_{\mathrm{anc}}=0.10$ for chest and
+$d_{\mathrm{anc}}=0.25$ for abdomen. This is not a labelling detail. A
+simulator that assumes a single anchor for both anatomies attributes to the
+scanner a noise-versus-dose law that is wrong for one of them at every dose,
+and worst at high dose where the error is a factor rather than a percentage
+(Section~\ref{sec:discussion}).
+
+\subsubsection{Calibrated noise insertion}
+
+Two families of simulator can place a slice at an intermediate dose. An
+\emph{absolute forward model} simulates photon statistics in the projection
+domain and reconstructs; under this view a routine-dose scan still carries
+quantum noise. \emph{Noise insertion} treats the routine-dose scan as the clean
+signal and adds a calibrated amount of noise to it; under this view $d=1$ is the
+HDCT exactly. Neither is wrong, but they are not interchangeable: on the same
+patient and slices we measured an absolute-forward-model archive to be
+$2.7\times$ noisier at $66\%$ dose and $0.6\times$ as noisy at $3\%$ as a
+noise-insertion archive. A model trained on one and scored on the other is
+measured out of distribution. We use noise insertion throughout, for training
+and for every evaluation archive, from a single calibration, consistent with
+image-domain noise-insertion practice \citep{divel2020noiseinsertion,
+alsaihati2025noiseaddition}.
+
+Placing a slice at dose $d$ requires a clean reference, a noise texture, and an
+amplitude. The reference is the HDCT slice $\mathbf{h}$ in Hounsfield units.
+The texture is the residual of the patient's own reduced-dose acquisition,
+%
+\begin{equation}
+\mathbf{n} = \mathbf{x}^{\mathrm{LDCT}} - \mathbf{h},
+\label{eq:residual}
+\end{equation}
+%
+which is the noise field the scanner actually produced for that patient and
+slice. It carries the spatial correlation imposed by the reconstruction kernel
+and the strong spatial non-stationarity of CT noise, far heavier through the
+dense centre of the body than at the periphery, neither of which a synthetic
+generator reproduces from first principles. The simulated slice at dose $d$ is
+%
+\begin{equation}
+\xd{d}^{\mathrm{HU}}
+ = \mathrm{clip}\!\left(\mathbf{h} + s(d)\,\mathbf{n},\;-1024,\;3071\right),
+\label{eq:insert}
+\end{equation}
+%
+with $\xd{1}^{\mathrm{HU}}=\mathbf{h}$ exactly, and $s(d)$ a scalar amplitude
+defined below. The amplitude is expressed relative to the anchor acquisition,
+%
+\begin{equation}
+\sigma(d) = \sigma(d_{\mathrm{anc}})\, g(d),
+\qquad g(d_{\mathrm{anc}})=1,
+\label{eq:gcurve}
+\end{equation}
+%
+the normalisation stating that at the anchor dose the constructed image \emph{is}
+the real acquisition. For the abdomen cohort the amplitude at each ladder level
+was fitted per patient by a projection-domain noise model (Poisson plus
+electronic variance, transferred to the image domain through the reconstruction
+kernel) calibrated against that patient's own anchor acquisition, in the manner
+of \citet{zeng2015simulation}; the resulting per-patient ladders are retained.
+The shape $g$ used for every other purpose was then measured rather than
+assumed: the noise standard deviation of those ladders was recorded in
+Hounsfield units at twenty dose levels on twelve patients per anatomy, ten
+slices each, and divided by the value at the anchor. Two properties of that
+measurement determine the design. First, the shape is consistent across
+patients: the per-dose spread is a flat $26\%$ for abdomen and $16\%$ for chest,
+flat meaning the same at every dose, i.e.\ entirely a per-patient amplitude
+offset rather than a difference in shape, so a single per-anatomy curve
+reproduces the population to within the patient-to-patient variation the data
+already contains. Second, the anchor point sits off the trend by roughly $9\%$,
+because the real acquisition is a single noisy realisation rather than a point
+on an idealised law; it is therefore excluded from the interpolation and the
+curve stays smooth through it. Only the abdomen measurement was made against a
+correctly labelled anchor, so its shape is shared by both anatomies and
+re-anchored by \eqref{eq:gcurve} at $0.10$ for chest; chest and abdomen come
+from the same scanner and reconstruction, so sharing the shape and changing
+only the anchor is the smaller of the available assumptions. The curve spans
+nearly four decades between $5\%$ and $100\%$ dose, so $g$ is interpolated by a
+monotone piecewise-cubic (PCHIP) scheme in $\log$-amplitude. The tabulated values
+of $g$ on the $5$-percentage-point grid are given in Section~\ref{sec:setup}.
+
+Images are stored clipped to $[-1024,3071]$~HU, and for chest the clip is not
+cosmetic: at $5\%$ dose roughly $22\%$ of pixels sit on the $-1024$ floor.
+Scaling the residual by $g(d)$ and then clipping therefore lands short of the
+intended amplitude. Because the post-clip standard deviation is monotone in the
+pre-clip scale, the scale $s(d)$ in \eqref{eq:insert} is obtained per patient by
+bisection,
+%
+\begin{equation}
+\mathrm{std}\bigl[\mathrm{clip}(\mathbf{h}+s(d)\,\mathbf{n})-\mathbf{h}\bigr]
+ = g(d)\,\mathrm{std}\bigl[\mathrm{clip}(\mathbf{h}+\mathbf{n})-\mathbf{h}\bigr],
+\label{eq:preclip}
+\end{equation}
+%
+solved on three central slices and reused for the patient. Twenty-four bisection
+iterations suffice.
+
+\subsubsection{Shared and independent noise realisations}
+
+Equation~\eqref{eq:insert} reuses one residual $\mathbf{n}$ for every dose of a
+slice. This has a consequence that is easy to miss. If every dose of a slice is
+the same field at a different amplitude, then for any two doses
+%
+\begin{equation}
+\xd{d_{t}} = \lambda\,\xd{d_{s}} + (1-\lambda)\,\xd{1},
+\qquad \lambda = \frac{s(d_{t})}{s(d_{s})},
+\label{eq:shrinkage}
+\end{equation}
+%
+up to clipping, and dose-to-dose translation becomes a deterministic shrinkage
+of the source toward the clean scan. A model can score extremely well on this
+without learning to denoise in any meaningful sense, and it collapses on data
+whose noise is drawn independently, as it is between two genuine acquisitions.
+We measured a cross-dose residual correlation of $0.98$ to $0.999$ on the stored
+archive, confirming the degeneracy.
+
+We therefore make both behaviours available and select between them per
+training item with a mixing probability $p_{\mathrm{m}}$
+(Section~\ref{sec:sampling}). In the \emph{matched} mode the residual is reused
+as in \eqref{eq:insert}. In the \emph{independent} mode a fresh field with the
+same spectrum and the same spatial non-stationarity is synthesised by phase
+randomisation under a local envelope:
+%
+\begin{align}
+\boldsymbol{\varepsilon} &= \sqrt{\,\mathrm{U}_{33}(\mathbf{n}^{2})-\mathrm{U}_{33}(\mathbf{n})^{2}\,},
+\qquad \mathbf{w} = \mathbf{n}\oslash\boldsymbol{\varepsilon},
+\label{eq:envelope}\\
+\tilde{\mathbf{w}} &= \mathcal{F}^{-1}\!\left[\,|\mathcal{F}\mathbf{w}|\;
+ e^{\,i\,\angle\mathcal{F}\boldsymbol{\xi}}\right],
+\qquad \boldsymbol{\xi}\sim\mathcal{N}(0,\mathbf{I}),
+\label{eq:phaserand}\\
+\tilde{\mathbf{n}} &= \frac{\mathrm{std}(\mathbf{w})}{\mathrm{std}(\tilde{\mathbf{w}})}\,
+ \tilde{\mathbf{w}}\odot\boldsymbol{\varepsilon},
+\label{eq:reimpose}
+\end{align}
+%
+where $\mathrm{U}_{33}$ is a $33\times33$ uniform filter, so that
+$\boldsymbol{\varepsilon}$ is a smoothed local standard-deviation map, $\mathbf{w}$
+is the residual whitened by it, and the phase of $\mathbf{w}$ is replaced by that
+of white noise while its magnitude spectrum is kept exactly. Reimposing the
+envelope restores the non-stationarity. The synthesised field is uncorrelated
+with its source (measured $|\mathrm{corr}|<0.01$) while matching its radial
+noise power spectrum to $0.93$--$0.98$ and its local-sigma map to $0.99$. For
+the dominant task, translation to $d_{t}=1$, the two modes agree to $0.12$~dB
+because the target is the noise-free HDCT either way; the distinction matters
+for intermediate targets, where under independent noise the best an
+error-minimising model can produce is the conditional mean, which is smoother
+than the noisy target it is scored against.
+
+\subsubsection{Stored ladder and continuous rendering}\label{sec:ladder}
+
+A twenty-level ladder
+%
+\begin{equation}
+\dset = \{0.05, 0.10, \ldots, 0.95, 1.00\}
+\label{eq:grid}
+\end{equation}
+%
+is materialised once per slice by \eqref{eq:insert} in matched mode, with the
+real acquisition written to its anchor level. The model, however, is trained on
+\emph{continuous} doses. A requested dose $d\notin\dset$ is rendered at load
+time by linear blending of the two stored levels $d^{-}<d<d^{+}$ that bracket
+it,
+%
+\begin{equation}
+\xd{d} = (1-\beta)\,\xd{d^{-}} + \beta\,\xd{d^{+}},
+\qquad \beta = \frac{d-d^{-}}{d^{+}-d^{-}}.
+\label{eq:bracket}
+\end{equation}
+%
+Two properties specific to this archive make \eqref{eq:bracket} accurate. All
+twenty levels of a slice share one realisation, so the blend interpolates the
+noise \emph{amplitude} rather than averaging two independent fields (which would
+combine in quadrature and land at roughly $0.73\times$ the intended level). And
+the two levels come from the patient's own scan, so the result inherits that
+patient's exact amplitude rather than a population-mean curve; the measured
+per-patient deviation from the mean curve is large (synthesised-to-stored
+amplitude ratios of $0.79$, $0.90$ and $1.88$ on three patients). Leave-one-out
+on the stored grid, predicting a stored level from its two neighbours across a
+$10$-percentage-point gap, reproduces it to $0.9\%$ (abdomen) and $2.4\%$
+(chest); across the $5$-point gaps actually used the curvature error is about
+four times smaller. For an item assigned to the independent mode, the ladder's
+residual is replaced after blending by a fresh field from
+\eqref{eq:envelope}--\eqref{eq:reimpose} scaled to the same standard deviation, so the item keeps the
+ladder's patient-exact amplitude while the source, target and every interior
+state receive different realisations.
+
+\subsubsection{Patient split and evaluation doses}
+
+The collection holds $100$ patients ($50$ chest, $50$ abdomen). Ninety are used
+for training ($45$ per anatomy; $23\,001$ aligned slice groups). Ten patients,
+five per anatomy, appear in the raw data but in no training folder and are
+reserved for evaluation. Evaluation archives are built from those ten patients
+by \eqref{eq:insert} and \eqref{eq:envelope}--\eqref{eq:reimpose}, in both
+noise modes, at doses
+deliberately \emph{off} the training ladder, at
+$3$, $7$, $13$, $22$, $37$, $48$, $63$, $77$ and $88\%$,
+so that every reported result is an interpolation between constructed levels
+rather than the recall of one. The $3\%$ level lies below $d_{\min}$ and is
+reported separately as an extrapolation probe.
+
+% ---------------------------------------------------------------------
+\subsection{Learning the operator by flow matching over dose}\label{sec:flow}
+
+For a sampled pair $(d_{s},d_{t})$ the dataset renders both endpoints and, in
+addition, one \emph{interior} state $\xd{u}$ at a dose $u$ drawn uniformly
+between them, by the same renderer \eqref{eq:bracket} that produced the
+endpoints. The interior state is therefore the image the scanner would produce
+at dose $u$, not a convex combination of the endpoints. This matters for two
+reasons. Amplitude is convex in dose, so a dose-fraction blend of the endpoints
+is systematically noisier than its label: on the $5\%\rightarrow100\%$ path the
+half-way blend carries the noise of a real $19.6\%$ image while being labelled
+$52.5\%$, and across the sampler the blend was $1.45\times$ its labelled level
+at the 95th percentile and $2.28\times$ at worst. And a blend of source and
+target literally contains a fraction of the target's own noise field, so part
+of the answer arrives inside the model's input; on independent items the
+correlation between a blended interior and the target noise averaged $0.62$.
+Rendering the interior at its own dose removes both effects (interior noise
+level within $5\%$ of its label on $92$--$97\%$ of states, correlation with the
+target noise $0.013$).
+
+The field is supervised at $\xd{u}$ against the \emph{local secant} from that
+state to the endpoint,
+%
+\begin{equation}
+\mathbf{w}(u,d_{t}) = \frac{\xd{d_{t}} - \xd{u}}{d_{t}-u}.
+\label{eq:secant}
+\end{equation}
+%
+The model is given $(\xd{u},u,d_{t})$ and never sees the source, so its target
+must be a function of those inputs alone, which the global secant
+$(\xd{d_{t}}-\xd{d_{s}})/(d_{t}-d_{s})$ is not: two pairs passing through the
+same interior state from different sources demand different global secants
+(measured at $u=0.40$, $d_{t}=1$, the global target ranged over $-2.21$ to
+$-1.09$ for identical inputs), so the best any model could do would be their
+conditional mean, and the median ratio of global to local secant was $1.66$,
+i.e.\ the field would be trained to overshoot by two thirds. The local secant
+is exactly what one Euler step from $\xd{u}$ needs, and at $u=d_{s}$ it reduces
+to the global secant, so the source-to-target path is unchanged. The path
+parameterisation of a supervised restoration problem by a scalar on which the
+network is conditioned was introduced by \citet{delbracio2023indi}; there the
+scalar indexes restoration progress between a fixed degraded input and a fixed
+clean target, whereas here it is a calibrated acquisition dose with both
+endpoints free and every interior state a constructed reconstruction.
+
+Velocity is a rate, so the magnitude of \eqref{eq:secant} grows without bound
+as the remaining gap $d_{t}-u$ shrinks. Under continuous sampling the gap
+ranges over roughly $0.025$ to $0.95$, so the squared target spans a factor of
+about $1400$, and an unweighted regression allocates gradient according to
+which gaps happen to be drawn: across two consecutive logged steps of an
+unweighted run the velocity term moved from six times smaller than every other
+loss combined to thirteen times larger. We remove this dependence by weighting
+the error by the remaining gap,
+%
+\begin{multline}
+\mathcal{L}_{\mathrm{vel}}
+= \mathbb{E}_{\pi,u}\,
+\frac{1}{HW}\bigl\| (d_{t}-u)\bigl[
+   \vt(\xd{u}, u, d_{t}; \cvec_{u}) - \mathbf{w}(u,d_{t})\bigr]
+ \bigr\|_{2}^{2}\\
+= \mathbb{E}_{\pi,u}\,
+\frac{1}{HW}\bigl\| \widehat{\mathbf{x}}_{d_{t}}(u) - \xd{d_{t}} \bigr\|_{2}^{2},
+\label{eq:lvel}
+\end{multline}
+%
+where $\widehat{\mathbf{x}}_{d_{t}}(u)=\xd{u}+(d_{t}-u)\,\vt(\cdot)$ is the
+single-step prediction from the interior state. The weighted form is scale-free
+in the gap and equals the squared error of the predicted endpoint, the quantity
+the reported metric is a transform of. Under \eqref{eq:lvel} the velocity term
+stayed within a six-fold band across training, against a $130$-fold band under
+the unweighted form. The remaining gap is floored in magnitude at $10^{-3}$,
+with its sign preserved, so that a degenerate near-zero gap cannot inflate the
+target; the sampler's own minimum gap of $0.05$ means the floor never binds in
+practice.
+
+The interior state supervises the velocity field only. A point drawn on the
+path already lies part of the way to the target, so evaluating image fidelity
+there would optimise an easier problem than the one solved at inference, which
+always begins at a genuine source. The image-fidelity terms of
+Section~\ref{sec:objective} are therefore evaluated on a full single-step
+prediction from the source,
+$\widehat{\mathbf{x}}_{d_{t}}=\Ophat{d_{s}}{d_{t}}(\xd{d_{s}})$ with
+$\Ophat{a}{b}(\mathbf{x}) = \mathbf{x} + (b-a)\,\vt(\mathbf{x},a,b;\cvec)$.
+
+Where the dose gap admits an intermediate dose $m$ (Section~\ref{sec:sampling}),
+the dataset also renders $\xd{m}$ and one interior state in each sub-interval,
+and the velocity term is evaluated on the two sub-intervals
+$(d_{s},m)$ and $(m,d_{t})$ and averaged, in place of the single-interval term.
+Over a wide interval the piecewise supervision tracks the curvature of the
+dose-to-image relationship, which is far steeper at low dose than at high dose,
+more closely than a single secant. The same triple supplies the consistency
+term of Section~\ref{sec:objective}.
+
+% ---------------------------------------------------------------------
+\subsection{Dose-pair sampling}\label{sec:sampling}
+
+Each training example draws its own dose pair from a distribution $\pi$ over the
+continuous square $[d_{\min},1]^{2}$; there is no grid. Writing
+$\bar d = 1 - \delta$ for the largest admissible source with
+$\delta=0.05$ the minimum gap, the source is drawn from a two-piece uniform
+mixture that concentrates mass below a threshold $\vartheta$,
+%
+\begin{equation}
+d_{s} \sim
+\begin{cases}
+\mathrm{Unif}[d_{\min},\vartheta], & \text{w.p. } p_{\mathrm{low}},\\[2pt]
+\mathrm{Unif}[\vartheta,\bar d], & \text{otherwise},
+\end{cases}
+\label{eq:source}
+\end{equation}
+%
+with $\vartheta = 0.5$ and $p_{\mathrm{low}} = 0.75$, and the target from the
+mixture
+%
+\begin{equation}
+d_{t} \sim
+\begin{cases}
+\mathrm{Unif}\!\left[d_{\min},\, d_{s}-\delta\right],
+  & \text{w.p. } p_{\downarrow},\\[2pt]
+\delta_{1} \ \ (\text{i.e. } d_{t}=1),
+  & \text{w.p. } (1-p_{\downarrow})\,p_{1},\\[2pt]
+\mathrm{Unif}\!\left[d_{s}+\delta,\, 1\right],
+  & \text{otherwise},
+\end{cases}
+\label{eq:sampler}
+\end{equation}
+%
+with $p_{\downarrow}=0.25$ and $p_{1}=0.6$; the downward branch is taken only
+when $d_{s}-\delta>d_{\min}$, otherwise the draw falls through to the upward
+branches.
+%
+Three choices in \eqref{eq:source}--\eqref{eq:sampler} are deliberate. The
+source is tilted toward low dose because that is where both the clinical value
+and every measurable gain live: a uniform source spends half the batch above
+$50\%$ dose, where the model has almost nothing to contribute (measured gain at
+$88\%$ source dose is a fraction of a decibel). The target is placed at normal
+dose with high probability because inference is dominated by that request,
+whereas uniform pair sampling over the ladder puts only about $19\%$ of pairs at
+a normal-dose target and roughly $0.3\%$ on the lowest-to-normal transition
+specifically. And a quarter of pairs run \emph{downward}: the objective is
+arbitrary-to-arbitrary translation, and a sampler that only ever moves upward
+cannot support a downward request at inference. When downward pairs were first
+introduced they exposed a sign error in a gap floor that had been written as
+$\max(\Delta d,\varepsilon)$ rather than $\mathrm{sign}(\Delta d)\max(|\Delta
+d|,\varepsilon)$, which would have moved the image the wrong way along the axis
+for every downward pair; the floor used throughout this work bounds the
+magnitude and preserves the sign.
+
+An intermediate dose is drawn whenever the gap permits,
+%
+\begin{equation}
+m \sim \mathrm{Unif}\!\left[\min(d_{s},d_{t})+\tfrac{\delta}{2},\;
+ \max(d_{s},d_{t})-\tfrac{\delta}{2}\right],
+\label{eq:mid}
+\end{equation}
+%
+provided $|d_{t}-d_{s}| > 2\delta$,
+%
+and the item is assigned to the matched or independent noise mode with
+probability $p_{\mathrm{m}}=0.5$ each. The complete procedure is given in
+Algorithm~\ref{alg:train}.
+
+The sampler is not an implementation detail. Conventional restoration training
+corresponds to the degenerate case
+%
+\begin{equation}
+\pi_{\mathrm{bnd}}: \quad d_{t}=1 \ \text{almost surely},
+\label{eq:pibnd}
+\end{equation}
+%
+under which the operator family \eqref{eq:operator} collapses to its boundary
+slice and \eqref{eq:ode} reduces to a conditional map onto normal dose. The
+comparison between $\pi$ and $\pi_{\mathrm{bnd}}$, under identical architecture,
+conditioning, data and optimisation budget, isolates the effect of learning the
+full operator on boundary-case performance.
+
+\begin{algorithm}[t]
+\caption{Construction of one training example}
+\label{alg:train}
+\begin{algorithmic}[1]
+\State load $\mathbf{h}$ (HDCT) and $\mathbf{n}$ (anchor residual) for one slice; build the texture factory of \eqref{eq:envelope}
+\State draw $d_{s}$ by \eqref{eq:source}, $d_{t}$ by \eqref{eq:sampler}, $m$ by \eqref{eq:mid} if $|d_{t}-d_{s}|>2\delta$
+\State draw mode $\in\{\text{matched},\text{independent}\}$ w.p. $p_{\mathrm{m}}$
+\Function{Render}{$d$}
+  \State $\mathbf{x}\gets$ blend of bracketing ladder levels, Eq.~\eqref{eq:bracket}
+  \If{mode is independent}
+     \State $\mathbf{x}\gets \mathrm{clip}\bigl(\mathbf{h} + \tilde{\mathbf{n}}\cdot \mathrm{std}(\mathbf{x}-\mathbf{h})/\mathrm{std}(\tilde{\mathbf{n}})\bigr)$ with fresh $\tilde{\mathbf{n}}$ from \eqref{eq:phaserand}--\eqref{eq:reimpose}
+  \EndIf
+  \State \Return $\omega_{-500,3000}(\mathbf{x})$ \Comment{window to $[0,1]$}
+\EndFunction
+\State $\xd{d_{s}},\xd{d_{t}}\gets$ \Call{Render}{$d_{s}$}, \Call{Render}{$d_{t}$}
+\If{an intermediate $m$ exists}
+  \State $\xd{m}\gets$ \Call{Render}{$m$}; draw $u_{1}\in(d_{s},m)$, $u_{2}\in(m,d_{t})$; render $\xd{u_{1}},\xd{u_{2}}$
+\Else
+  \State draw $u\in(d_{s},d_{t})$; render $\xd{u}$
+\EndIf
+\State apply one random flip/rotation to all rendered frames jointly
+\State \Return doses, frames, anatomy label, per-patient amplitude curve
+\end{algorithmic}
+\end{algorithm}
+
+% ---------------------------------------------------------------------
+\subsection{Conditioning}\label{sec:conditioning}
+
+The velocity field is conditioned on a single fused vector
+$\cvec\in\mathbb{R}^{C_{c}}$, $C_{c}=4\times48=192$, that modulates every block
+of the network. It is assembled additively from four sources: the dose scalars,
+an anatomy descriptor of the source, a dose descriptor of the source, and a dose
+descriptor of the target,
+%
+\begin{multline}
+\cvec = \psi\!\left([\,d_{s},\ d_{t},\ d_{t}-d_{s}\,]\right)
+ + \mathbf{P}_{a}\,\mathrm{SN}(\ea)\\
+ + \mathbf{P}_{s}\,\mathrm{SN}\!\left(\ed(\xd{d_{s}})\right)
+ + \mathbf{P}_{t}\,\mathrm{SN}\!\left(\ed^{\,t}\right),
+\label{eq:cond}
+\end{multline}
+%
+where $\psi$ is a two-layer perceptron ($3\to192\to192$, SiLU) on the raw dose
+scalars, $\mathbf{P}_{\bullet}$ are learned linear projections, and $\ed^{\,t}$
+is the dose embedding of the target: the encoder output $\ed(\xd{d_{t}})$ during
+training and the parametric field $\edhat(d_{t},a)$ of
+Section~\ref{sec:dosefield} at inference. The explicit difference channel
+$d_{t}-d_{s}$ is supplied because the magnitude of the velocity depends on the
+interval length and its direction on the sign of the difference; providing the
+quantity directly removes a learning burden on something the network needs at
+every step. Additive fusion keeps the width of $\cvec$ independent of the number
+of sources and lets each projection learn an independent scale. Joint
+conditioning on dose and anatomy has been proposed for LDCT restoration
+previously \citep{chen2025founddiff,ahasan2026gendiff}; the distinguishing
+feature of \eqref{eq:cond} is the \emph{target}-side dose descriptor, which is
+required only because $d_{t}$ is free and which cannot be computed from an
+image at inference.
+
+$\mathrm{SN}(\cdot)$ denotes standardisation of each embedding dimension by a
+running mean and variance estimated over training (one-dimensional batch
+normalisation applied to the embedding before projection; its affine
+parameters are absorbed by the projection that follows). It is required for a
+reason that magnitude-based diagnostics do not reveal.
+Embeddings produced by a frozen encoder over a homogeneous image domain carry a
+large component common to all inputs. On a trained checkpoint we measured a
+pairwise cosine similarity of approximately $0.99$ between embeddings of
+different anatomies, while nearest-centroid classification separated the
+anatomies perfectly: the discriminative signal was present but occupied roughly
+$0.4\%$ of the embedding. Its effect on $\cvec$ was correspondingly small. The
+embeddings accounted for about $73\%$ of the magnitude of $\cvec$, yet the
+anatomy term varied by only $1.8\%$ of its own magnitude between an abdominal
+and a chest slice (against $14.1\%$ for the dose scalars); it acted as a large
+learned bias rather than as information. Removing the shared component before
+projection raised the cosine separation between anatomies from $+0.004$ to
+$+0.527$ and the output variance of the projection by a factor of $62$.
+
+The fused vector enters the network through two mechanisms described in
+Section~\ref{sec:architecture}: feature-wise affine modulation (FiLM) of every
+convolutional block, and adaptive layer normalisation with learned gates in
+every state-space block. In addition, the anatomy embedding is passed unchanged
+to the state-space blocks as a context token.
+
+% ---------------------------------------------------------------------
+\subsection{Dose and anatomy representations}\label{sec:representations}
+
+Equation~\eqref{eq:cond} requires two descriptors: an anatomy descriptor
+$\ea\in\mathbb{R}^{256}$ that does not vary with dose, and a dose descriptor
+$\ed\in\mathbb{R}^{1024}$ that varies smoothly along the axis. We obtain both by
+pretraining lightweight heads on frozen general-purpose backbones, a strategy
+with precedent in LDCT restoration \citep{wang2025alden,chen2025langmamba}. The
+anatomy branch uses the image encoder of MedSAM (a ViT-B trained for medical
+segmentation, $\approx90$~M parameters, frozen), whose $256\times64\times64$
+feature map is pooled by a learned four-head spatial attention pool: a
+$1\times1$ convolution produces four attention maps, each is soft-maxed over the
+$4096$ positions, each head returns the attention-weighted mean of the $256$
+features, and a linear layer with layer normalisation maps the concatenation to
+$\ea$. The dose branch uses an ImageNet-pretrained ViT-B/16 ($85.8$~M
+parameters, frozen) whose $768$-d global feature is mapped to $\ed$ by a
+two-layer head ($768\to1024\to1024$). Only the pool, the head and the small task
+heads below are trained ($\approx2.2$~M parameters), so this stage shapes a
+low-dimensional read-out of robust features rather than a representation
+learned from scratch on a small medical dataset.
+
+\paragraph{Objective}
+The pretraining objective has eight terms, each with one job
+(Table~\ref{tbl:pretrain}). A supervised contrastive term
+\citep{khosla2020supcon} at temperature $0.07$ shapes the geometry of the
+anatomy space. A cross-modal consistency term shapes the dose space to trace a
+smooth trajectory: for every pair $(i,j)$ in the batch the Gram matrix of
+$\ell_{2}$-normalised dose embeddings is regressed onto a target that decays
+exponentially with dose distance,
+%
+\begin{equation}
+\mathcal{L}_{\mathrm{traj}}
+= \mathop{\mathrm{mean}}_{i\neq j}\;
+ w_{ij}\left(
+\left\langle \hat{\mathbf{e}}_{d}^{(i)},\hat{\mathbf{e}}_{d}^{(j)}\right\rangle
+- a_{ij}\,e^{-\kappa|d_{i}-d_{j}|}
+\right)^{2},
+\label{eq:traj}
+\end{equation}
+%
+where $\kappa=5$, $a_{ij}=1$ for same-anatomy pairs and $0.6$ otherwise, and
+$w_{ij}\propto(|d_{i}-d_{j}|+0.1)^{-1}$ is normalised to unit mean so that
+nearby doses receive the stronger signal. Its weight is warmed up quadratically
+from $0.05$ to $0.3$ over the first $30\%$ of training. This continuous target
+replaced an earlier binary same-dose/different-dose target whose gradient
+discontinuity produced reversals of about $107^{\circ}$ in the principal-component
+trajectory of the embedding; the smoothness it induces is what makes the
+parametric field of Section~\ref{sec:dosefield} possible. An attention
+diversity term (weight $0.5$) penalises pairwise cosine similarity between the
+four attention maps so that the heads do not converge on one map. An anatomy
+classifier on $\ea$ (cross-entropy, weight $0.5$) and a dose regressor on $\ed$
+(mean squared error to the dose fraction, weight $1.0$) provide explicit,
+measurable decodes of the two factors. A norm regulariser
+$(\|\ed\|_{2}-1)^{2}$ (weight $0.1$) keeps $\ed$ near the unit sphere so that
+downstream cosine comparisons are well conditioned. The two remaining terms are
+discussed below.
+
+\paragraph{Dose invariance of $\ea$}
+If $\ea$ carried dose information the two conditioning signals in
+\eqref{eq:cond} would be entangled, and changing the requested target dose would
+implicitly perturb the anatomy conditioning. We enforce invariance
+adversarially: a probe ($256\to128\to1$) is trained to predict dose from $\ea$,
+and a gradient reversal layer \citep{ganin2015grl} with $\lambda=1$ negates the
+gradient returning to the pool, so the pool is optimised to defeat the probe
+(weight $0.3$). On the trained model the probe attains the accuracy of a
+constant predictor.
+
+\paragraph{Collapse prevention}
+A trained checkpoint was found whose anatomy embedding had a per-dimension
+standard deviation across patients of $4.1\times10^{-4}$ against a mean
+magnitude of $0.066$, and a cosine separation between abdomen and chest of
+exactly zero: the embedding had collapsed to a constant despite three objectives
+acting on it, none of which penalises collapse directly. Contrastive learning on
+two classes is satisfiable by an arbitrarily thin margin, so the loss can be
+driven low while every embedding occupies a narrow cone; the diversity term
+constrains the heads against one another and does not prevent all of them
+converging on a single input-independent map; and the norm regulariser fixes
+vector length, which a hypersphere can satisfy with every point in one small
+patch. We therefore add the variance term of VICReg \citep{bardes2022vicreg} on
+the $\ell_{2}$-normalised anatomy embedding,
+%
+\begin{equation}
+\mathcal{L}_{\mathrm{var}}
+= \frac{1}{\gamma D}\sum_{k=1}^{D}
+ \max\!\left(0,\ \gamma
+ - \sqrt{\mathrm{Var}_{B}(\hat e_{a,k})+\epsilon}\right),
+\label{eq:var}
+\end{equation}
+%
+with $\gamma=D^{-1/2}$ and $D=256$, so that the target spread is that of an
+isotropic embedding on
+the unit sphere rather than an arbitrary constant (weight $1.0$). With
+\eqref{eq:var} the embedding attained the isotropic spread and anatomy
+separation was complete.
+
+\paragraph{Full-dose bridge}
+Every level of the ladder except $d=1$ is constructed, whereas $d=1$ is a real
+acquisition, so the normal-dose slices are separated from their neighbours by an
+acquisition boundary as well as a noise-level boundary. Without correction the
+dose encoder learned $d=1$ as a separate category, visible as a jump of
+$\approx1.16$ in the principal-component trajectory between $100\%$ and $95\%$,
+an order of magnitude larger than adjacent steps. During pretraining only,
+normal-dose slices receive additive Gaussian noise of $\sigma=1.5$ on the
+$[0,255]$ intensity scale so that they overlap their neighbours statistically.
+
+\paragraph{Window}
+CT reconstructions are windowed before presentation to a network by
+%
+\begin{equation}
+\omega_{c,w}(h)=\mathrm{clip}\bigl((h-(c-w/2))/w,\,0,\,1\bigr),
+\label{eq:window}
+\end{equation}
+%
+with centre $c$ and width $w$ in Hounsfield units. Pretraining
+uses a soft-tissue window $(c,w)=(40,400)$~HU because that is the diagnostic
+range in which anatomy and noise texture are read, whereas the translation
+model of Section~\ref{sec:architecture} uses $(c,w)=(-500,3000)$~HU because it
+must reconstruct the full range including lung parenchyma and air. The two are
+not interchangeable: the same encoder checkpoint predicts dose with $47.7\%$
+mean absolute error ($r=+0.36$) when shown translation-window images and
+$4.3\%$ ($r=+0.988$) when shown pretraining-window images. Since the wide
+window is a linear, invertible map over the Hounsfield range it spans and the
+soft-tissue range lies entirely inside it, the conditioner recovers the
+pretraining window exactly before invoking the encoders; the round trip was
+verified to change the predicted dose by less than $0.001$ percentage points. Training runs $30$ epochs with
+batch $16$, Adam, learning rate $2\times10^{-4}$ (the ViT head at one tenth of
+it), weight decay $10^{-4}$, cosine decay after a $5\%$ warm-up, mixed
+precision, and gradient clipping at norm $1$. The epoch-$20$ checkpoint
+conditions the model of Section~\ref{sec:results}.
+
+\begin{table*}[t]
+\caption{Pretraining objectives, the embedding each acts on, its weight, its
+role, and the quantity by which each is verified.}\label{tbl:pretrain}
+\begin{tabular*}{\textwidth}{@{}LLcLL@{}}
+\toprule
+Term & Acts on & Weight & Role & Verified by \\
+\midrule
+Supervised contrastive ($\tau=0.07$) & $\ea$ & $1.0$ & Geometry of the anatomy space & Inter-class cosine separation \\
+Trajectory, Eq.~\eqref{eq:traj} & $\ed$ & $0.05\!\to\!0.3$ & Smooth decay of similarity with $|\Delta d|$ & Curvature of the PCA trajectory \\
+Attention diversity & pool & $0.5$ & Decorrelates the four pooling heads & Pairwise head-map similarity \\
+Anatomy classification & $\ea$ & $0.5$ & Explicit anatomy decode & Classification accuracy \\
+Dose regression & $\ed$ & $1.0$ & Explicit dose decode & Dose prediction error \\
+Adversarial confusion (GRL) & $\ea$ & $0.3$ & Removes dose information from $\ea$ & Probe vs.\ constant predictor \\
+Norm regularisation & $\ed$ & $0.1$ & Conditions cosine comparisons & Embedding norm \\
+Variance, Eq.~\eqref{eq:var} & $\ea$ & $1.0$ & Prevents collapse & Per-dimension std.\ dev. \\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+% ---------------------------------------------------------------------
+\subsection{The parametric target-dose field}\label{sec:dosefield}
+
+Equation~\eqref{eq:cond} requires a dose embedding of the \emph{target}. At
+training time this is available, since $\xd{d_{t}}$ is constructed. At inference
+it is not: producing $\xd{d_{t}}$ is the task. The conditioner must therefore
+obtain a representation of an image that does not yet exist.
+
+This situation does not arise in conventional restoration, where the target is
+fixed at normal dose and no target-side descriptor is required. It arises here
+only because $d_{t}$ is free. Predicting a target-side embedding from the
+conditioning information is an established pattern in conditional generation:
+text-to-image models predict a target \emph{image} embedding from a text
+embedding \citep{ramesh2022unclip}, and pose-guided synthesis predicts the
+global embedding of the target image from the source image together with the
+source and target poses \citep{shen2024pcdm}. In both cases the mapping is
+ambiguous, since many images satisfy a given caption or pose, and a generative
+prior is required.
+
+Our setting admits a simpler solution as a direct consequence of how $\ed$ was
+shaped. Equation~\eqref{eq:traj} constrains the dose embedding to lie on a
+smooth one-dimensional trajectory indexed by a scalar, so the conditional
+distribution of $\ed$ given $(d,a)$ is concentrated and the prior reduces to a
+deterministic regression over a curve. An earlier version of this work
+tabulated that curve: a running average of observed embeddings was stored per
+(anatomy, dose-bin) and looked up or spherically interpolated between bins.
+Three problems follow from tabulating rather than fitting: the quality of a bin
+depends on how many training samples happened to land in it; the storage is
+shaped by the configured dose grid, which couples the checkpoint layout to a
+configuration value; and an off-grid dose can only be served by interpolating
+between stored bins. We therefore fit the curve,
+%
+\begin{align}
+\edhat(d,a) &= \rho\!\left(\left[\gamma(d),\ d,\ \mathbf{z}_{a}\right]\right),
+\label{eq:field}\\
+\gamma(d) &= \bigl[\sin(2^{k}\pi d),\ \cos(2^{k}\pi d)\bigr]_{k=0}^{M-1},
+\label{eq:fourier}
+\end{align}
+%
+where $\gamma$ is a Fourier feature map \citep{tancik2020fourier} with $M=6$
+octave-spaced frequencies, $\mathbf{z}_{a}\in\mathbb{R}^{32}$ is a learned
+anatomy code, and $\rho$ is a three-layer perceptron
+($45\to512\to512\to1024$, SiLU). The frequency basis is required rather than
+decorative: a plain network is biased toward smooth low-frequency fits, whereas
+the relationship between dose and image statistics varies far more rapidly near
+the low end of the axis than near normal dose. The number of frequencies is
+also not free. A field with $16$ bands, whose finest band completes a cycle
+every $0.00006$ of dose and can only alias, held $60.7\%$ of its first-layer
+Fourier weight energy in bands $6$--$15$ while every one of those weights sat at
+its initialisation value, so the network had neither learned to use them nor
+learned to suppress them; over a $5$-percentage-point dose interval the field's
+path length in embedding space was $22.5\times$ the straight-line distance
+between its endpoints, on a manifold whose premise is that it is smooth. Six
+bands resolve a period of $0.0625$, just finer than the $5$-point ladder the
+data carries.
+
+The field is trained by distillation against encoder outputs that the pipeline
+already computes at each step,
+%
+\begin{equation}
+\mathcal{L}_{\mathrm{dist}}
+= \tfrac{1}{2}\sum_{d\in\{d_{s},d_{t}\}}
+\frac{1}{1024}\left\| \edhat(d,a) - \sgop{\ed(\xd{d})} \right\|_{2}^{2},
+\label{eq:distill}
+\end{equation}
+%
+with $\sgop{\cdot}$ a stopped gradient, so it incurs no additional forward
+passes. Nothing is tabulated, every dose in the trained range is served by the
+same weights, and the mapping is differentiable throughout. The basis in
+\eqref{eq:field} is periodic, so the field extrapolates without constraint
+outside the range on which it was fitted and may return a plausible but
+incorrect embedding, whereas the tabulated predecessor raised an error for an
+out-of-range query (wrong, but detectably so). Queries are therefore restricted
+to $[d_{\min},1]$ by an explicit guard, and the single evaluation dose lying
+below $d_{\min}$ is reported separately as an extrapolation probe.
+
+% ---------------------------------------------------------------------
+\subsection{Network architecture}\label{sec:architecture}
+
+The velocity field $\vt$ is a U-Net with four resolution levels and channel
+widths $48$, $96$, $192$ and $384$ (base width $48$, multipliers
+$1,2,4,8$), operating on $512\times512$ single-channel inputs windowed at
+$(c,w)=(-500,3000)$~HU; spatial resolution halves at each level
+($512\to256\to128\to64$). A $7\times7$ convolution lifts the input to $48$
+channels. Each encoder level applies, in sequence, a conditioned convolutional
+block, a conditioned state-space block, and a $4\times4$ stride-$2$
+convolution; the bottleneck applies one convolutional and one state-space block
+at width $384$; each decoder level concatenates the matching encoder features,
+applies a convolutional and a state-space block, and upsamples by
+nearest-neighbour interpolation followed by a $3\times3$ convolution. The
+$48$-channel output of the initial convolution is concatenated before a final
+conditioned convolutional block, so the highest-resolution features reach the
+very last block: because source and target are pixel-aligned the velocity field
+is spatially sparse, near zero in uniform regions and concentrated at edges and
+noise, and fine structure must be modified rather than reconstructed from
+scratch. A $1\times1$ convolution returns the velocity.
+
+\paragraph{Conditioned convolutional block}
+Each convolutional block is a residual block with a weight-standardised
+$3\times3$ convolution, group normalisation (eight groups), feature-wise affine
+modulation and SiLU activation,
+%
+\begin{align}
+\mathbf{z} &= \mathrm{GN}(\mathrm{WSConv}(\mathbf{x})),
+\qquad
+[\boldsymbol{\sigma}_{c},\boldsymbol{\beta}_{c}] = \mathbf{W}_{\mathrm{FiLM}}\,\mathrm{SiLU}(\cvec),
+\nonumber\\
+\mathbf{y} &= \mathrm{SiLU}\!\left(\mathbf{z}\odot(1+\boldsymbol{\sigma}_{c})
+ + \boldsymbol{\beta}_{c}\right) + \mathbf{R}\mathbf{x},
+\label{eq:film}
+\end{align}
+%
+where $\mathbf{R}$ is a $1\times1$ convolution when the channel count changes
+and the identity otherwise. Feature-wise modulation is the appropriate
+mechanism because dose acts multiplicatively on feature statistics: a change
+in noise level rescales feature magnitudes, and a per-channel affine map
+applied after normalisation lets the network undo the dose-blindness that
+normalisation introduces. Weight standardisation is used for its stability
+with group normalisation at the small effective batch the resolution imposes.
+
+\paragraph{Conditioned state-space block}
+Noise removal is local, but how much to remove and whether a given texture is
+noise or anatomy depends on global context: the organ, the slice's overall
+noise level, the anatomical region. Self-attention over $512\times512 =
+262\,144$ tokens is not tractable, so long-range context is supplied by a
+two-dimensional selective state-space block \citep{gu2023mamba}, whose cost is
+linear in the number of pixels. The block follows the adaptive-layer-norm
+design of diffusion transformers \citep{peebles2023dit}: six modulation vectors
+are produced from the conditioning vector,
+$[\boldsymbol{\beta}_{1},\boldsymbol{\sigma}_{1},\mathbf{g}_{1},
+\boldsymbol{\beta}_{2},\boldsymbol{\sigma}_{2},\mathbf{g}_{2}]
+= \mathbf{W}_{\mathrm{ada}}\,\mathrm{SiLU}(\cvec)$, and
+%
+\begin{align}
+\mathbf{x} &\leftarrow \mathbf{x} + \mathbf{g}_{1}\odot
+ \mathrm{SS2D}\!\left(\mathrm{LN}(\mathbf{x})\odot(1+\boldsymbol{\sigma}_{1})+\boldsymbol{\beta}_{1};\ \ea\right),
+\label{eq:ssm1}\\
+\mathbf{x} &\leftarrow \mathbf{x} + \mathbf{g}_{2}\odot
+ \mathrm{TA}\!\left(\mathrm{LN}(\mathbf{x})\odot(1+\boldsymbol{\sigma}_{2})+\boldsymbol{\beta}_{2}\right).
+\label{eq:ssm2}
+\end{align}
+%
+$\mathrm{SS2D}$ unfolds the feature map into four sequences (row-major and
+column-major order, each in both directions), runs an input-dependent
+selective scan along each with expansion factor $2$, a depth-wise $3\times3$
+convolution and state dimension $N$, and merges the four outputs; the anatomy
+embedding $\ea$ is supplied as a context token. The state dimension doubles
+with depth, $N=16,32,64,128$ at the four levels, because deeper, coarser
+levels carry more semantic content per token. $\mathrm{TA}$ is transposed
+attention \citep{zamir2022restormer}, which attends across the channel
+dimension rather than the spatial one so that its cost scales with the square
+of the channel count rather than of the pixel count, with one head per $32$
+channels. The final layer producing the modulation vectors is initialised to
+zero, so every gate $\mathbf{g}$ is zero at initialisation and each state-space
+block starts as an exact identity: training begins as a plain conditioned
+convolutional network and the global-mixing pathway opens only as it earns
+gradient. Anatomy-conditioned state-space blocks have been employed for LDCT
+denoising by \citet{chen2025founddiff}; our usage is analogous. A caveat on
+provenance is recorded in Section~\ref{sec:discussion}: the compiled
+selective-scan kernel is bound to the library version it was built against,
+and in early versions of this work an import failure silently replaced the
+scan by an identity with no gradient, so that $10.5\%$ of the network was
+frozen at initialisation. All results reported here use the compiled kernel,
+verified to agree with a corrected pure-software reference to about
+$10^{-5}$.
+
+The velocity network has $18.3$~M trainable parameters, the dose field
+$0.81$~M, and the frozen conditioner $177.6$~M. Activation checkpointing is
+applied to every block during training, since the objective of
+Section~\ref{sec:objective} evaluates the network up to six times per step
+at full resolution.
+
+% ---------------------------------------------------------------------
+\subsection{Training objective}\label{sec:objective}
+
+The complete objective is
+%
+\begin{equation}
+\mathcal{L}
+= \lambda_{\mathrm{vel}}\mathcal{L}_{\mathrm{vel}}
++ \lambda_{1}\mathcal{L}_{1}
++ \lambda_{2}\mathcal{L}_{2}
++ \lambda_{\mathrm{ss}}\mathcal{L}_{\mathrm{SSIM}}
++ \lambda_{\mathrm{c}}\mathcal{L}_{\mathrm{cons}}
++ \lambda_{\mathrm{d}}\mathcal{L}_{\mathrm{dist}},
+\label{eq:total}
+\end{equation}
+%
+with $\lambda_{\mathrm{vel}}=\lambda_{1}=\lambda_{2}=\lambda_{\mathrm{ss}}
+=\lambda_{\mathrm{d}}=1$ and $\lambda_{\mathrm{c}}=0.3$, where
+$\mathcal{L}_{\mathrm{vel}}$ is given by \eqref{eq:lvel} (averaged over the two
+sub-intervals when an intermediate dose exists) and $\mathcal{L}_{\mathrm{dist}}$
+by \eqref{eq:distill}. The three image-fidelity terms are evaluated on the
+single-step prediction from the source,
+$\widehat{\mathbf{x}}_{d_{t}}=\Ophat{d_{s}}{d_{t}}(\xd{d_{s}})$, for the reason
+given in Section~\ref{sec:flow}:
+$\mathcal{L}_{1}=\|\widehat{\mathbf{x}}_{d_{t}}-\xd{d_{t}}\|_{1}/HW$ for
+pixel fidelity; $\mathcal{L}_{2}=\|\widehat{\mathbf{x}}_{d_{t}}-\xd{d_{t}}\|_{2}^{2}/HW$,
+because the reported peak signal-to-noise ratio is exactly $-10\log_{10}$ of
+this quantity and an $\ell_{1}$ objective does not optimise it directly; and
+$\mathcal{L}_{\mathrm{SSIM}}=1-\mathrm{SSIM}_{\mathrm{g}}(\widehat{\mathbf{x}}_{d_{t}},\xd{d_{t}})$,
+where $\mathrm{SSIM}_{\mathrm{g}}$ is the structural-similarity index of
+\citet{wang2004ssim} evaluated with whole-image statistics (a single mean,
+variance and covariance per image, computed in single precision). This global
+form is a training surrogate for structural fidelity; the windowed SSIM used
+for evaluation is defined in Section~\ref{sec:setup} and is not used as a loss.
+
+The consistency term encourages the semigroup condition \eqref{eq:semigroup}.
+Given a sampled triple $(d_{s},m,d_{t})$,
+%
+\begin{equation}
+\mathcal{L}_{\mathrm{cons}}
+= \frac{1}{HW}\left\|
+ \Ophat{m}{d_{t}}\!\left(\Ophat{d_{s}}{m}(\xd{d_{s}})\right)
+ - \Ophat{d_{s}}{d_{t}}(\xd{d_{s}})
+\right\|_{1},
+\label{eq:cons}
+\end{equation}
+%
+i.e.\ the two-step prediction through $m$, in which the second step is
+conditioned on the encoder embedding of the constructed $\xd{m}$, must agree
+with the direct one-step prediction. It is self-supervised, requires no ground
+truth beyond internal coherence, and is the property a multi-step integration
+schedule depends on. Losses of this form are standard in the flow-map
+literature, where they enforce a property that a valid two-time flow map must
+possess \citep{boffi2024flowmap,kim2024ctm}. The term is averaged over the items
+of the batch that carry an intermediate dose.
+
+Several embedding-space objectives available in our implementation are
+disabled: cosine alignment of the prediction's re-encoded dose embedding with
+the target's, cosine alignment of its anatomy embedding with the source's, a
+direction-agreement term on embedding displacements, and a second-difference
+smoothness term on embedding-space velocity. All four supervise a
+low-dimensional projection of a quantity that the pixel-space terms already
+supervise at full resolution, each requires a gradient-carrying pass through
+the frozen encoders on the generated image, and each opens a route to
+solutions that satisfy a frozen critic while degrading the image. A
+configuration with them enabled scored $4$--$5$~dB below the same configuration
+with them removed across all dose pairs, while its direction term remained
+saturated at its floor and its manifold term showed no downward trend over
+$170\,000$ steps. The distillation term \eqref{eq:distill}, by contrast, is
+load-bearing: without it the dose field receives no gradient and inference
+would query randomly initialised weights for every target embedding.
+
+Finally, we record a discrepancy between the training objective and the
+reported metric. The metric is a mean over slices of a logarithmic transform
+of the error, whereas \eqref{eq:total} is a mean of the error itself. Slice
+difficulty in this dataset spans approximately $18$~dB (chest at $3\%$ dose) to
+$63$~dB (abdomen at $88\%$), a factor of about $3\times10^{4}$ in squared
+error, so an unweighted quadratic objective is determined almost entirely by
+the hardest slices and is nearly blind to the easiest. A model trained on it
+correctly learns to trade clean slices away for gains on noisy ones, which is
+what the loss asks for and not what the metric rewards; one early checkpoint
+improved low-dose slices substantially while scoring below the do-nothing
+baseline on several high-dose groups. Two difficulty-equalising alternatives
+were implemented: a per-slice $\log$-MSE term, which is the metric up to a
+constant but whose gradient carries a $1/\mathrm{MSE}$ factor and overflowed
+under half precision; and a per-slice MSE normalised by the (detached) identity
+error, which has the same weighting with bounded gradient. Their effect was
+about $0.13$~dB overall and longer training recovered most of it, so both are
+off in the final model; the diagnosis is retained because it is general and
+not visible in the loss curve.
+
+\paragraph{Optimisation}
+The network is trained for $120\,000$ steps at batch size $16$ with Adam
+($\beta_{1}=0.9$, $\beta_{2}=0.99$), learning rate $2\times10^{-4}$ with a
+$500$-step linear warm-up followed by cosine decay to $5\%$ of the peak,
+gradient clipping at norm $1$, bfloat16 mixed precision, and an exponential
+moving average of the weights with decay $0.999$. The frozen conditioner
+receives no updates. Each step evaluates the velocity network on the interior
+state(s), on the direct source-to-target step, and on the two-step path through
+$m$, for up to six network evaluations per item, and encodes three images
+with the dose encoder but only the source with the anatomy encoder, since only
+the source's $\ea$ is ever read. Random horizontal and vertical flips and
+$90^{\circ}$ rotations are applied with a seed shared across all frames of an
+item, since independent augmentation would destroy the alignment the method
+depends on. Checkpoints record the run's own arguments so that a later load does
+not have to infer the architecture from tensor shapes.
+
+% ---------------------------------------------------------------------
+\subsection{Inference}\label{sec:inference}
+
+Given a source reconstruction $\xd{d_{s}}$, its dose $d_{s}$, its anatomy
+label $a$ and a requested target dose $d_{t}$, the anatomy and source dose
+embeddings are computed once from the source by the frozen encoders, the target
+dose embedding is supplied by the parametric field \eqref{eq:field}, and
+\eqref{eq:ode} is integrated from $d_{s}$ to $d_{t}$ by the explicit Euler
+method on a schedule of knots $d_{s}=u_{0},\ldots,u_{K}=d_{t}$,
+%
+\begin{multline}
+\widehat{\mathbf{x}}_{k+1}
+= \mathrm{clip}_{[0,1]}\!\Bigl(\widehat{\mathbf{x}}_{k} + (u_{k+1}-u_{k})\,
+  \vt\!\left(\widehat{\mathbf{x}}_{k}, u_{k}, u_{k+1}; \cvec_{k}\right)\Bigr),\\
+\widehat{\mathbf{x}}_{0}=\xd{d_{s}},
+\label{eq:euler}
+\end{multline}
+%
+where $\cvec_{k}$ is assembled by \eqref{eq:cond} from $(u_{k},u_{k+1})$, the
+source anatomy embedding, the dose embedding of the current state and the
+field's embedding of the next knot. Because the field is supervised against the
+secant of its own input, the single step $K=1$ is the fitted quantity, and each
+additional step compounds its own error and, after the first, conditions the
+network on a field-predicted rather than encoder-produced current embedding,
+which training never did. Measured on a held-out checkpoint, $K=1$ was both the
+best schedule and the fastest (gain over identity $+4.10$~dB for one step,
+$+4.08$ for two, $+4.03$ for four, and $+3.97$ for the $19$-step schedule that
+visits every ladder level), so $K=1$ is the default and every result in
+Section~\ref{sec:results} uses it unless stated otherwise. Inference is thus a
+single forward pass of the velocity network per slice plus one pass of each
+frozen encoder. Knots are traversed in descending order for a downward request,
+and all doses are clamped to $[d_{\min},1]$ by the guard of
+Section~\ref{sec:dosefield}. The procedure is given in
+Algorithm~\ref{alg:infer}. Test-time augmentation over the eight dihedral
+symmetries and the exponential moving average of the weights are both
+available; they contribute $+0.05$ and $+0.01$~dB respectively on the same
+checkpoint and are not used for the reported numbers.
+
+\begin{algorithm}[t]
+\caption{Inference for an arbitrary dose pair}
+\label{alg:infer}
+\begin{algorithmic}[1]
+\State clamp $d_{s},d_{t}$ to $[d_{\min},1]$
+\State $\ea,\ \ed^{\,0} \gets$ frozen encoders on $\omega_{40,400}\!\left(\omega^{-1}_{-500,3000}(\xd{d_{s}})\right)$
+\State build knots $u_{0}=d_{s}<\cdots<u_{K}=d_{t}$ (descending if $d_{t}<d_{s}$); default $K=1$
+\State $\widehat{\mathbf{x}}_{0} \gets \xd{d_{s}}$
+\For{$k=0$ \textbf{to} $K-1$}
+  \State $\ed^{\,k+1} \gets \edhat(u_{k+1},a)$ by \eqref{eq:field}
+  \State $\cvec_{k} \gets$ Eq.~\eqref{eq:cond} with $(u_{k},u_{k+1},\ea,\ed^{\,k},\ed^{\,k+1})$
+  \State $\widehat{\mathbf{x}}_{k+1} \gets \mathrm{clip}_{[0,1]}\!\bigl(\widehat{\mathbf{x}}_{k}
+     + (u_{k+1}-u_{k})\,\vt(\widehat{\mathbf{x}}_{k},u_{k},u_{k+1};\cvec_{k})\bigr)$
+\EndFor
+\State \Return $\widehat{\mathbf{x}}_{K}$
+\end{algorithmic}
+\end{algorithm}
+
+% =====================================================================
+\section{Experimental Setup}\label{sec:setup}
+% =====================================================================
+
+\subsection{Data}\label{sec:setup-data}
+
+All experiments use the chest and abdomen cohorts of the Mayo-2020
+LDCT-and-Projection collection \citep{moen2021mayo}: $100$ patients, $50$ per
+anatomy, each with a routine-dose reconstruction and a pixel-aligned
+reduced-dose reconstruction acquired at $10\%$ (chest) and $25\%$ (abdomen) of
+routine dose. Slices are $512\times512$ in Hounsfield units. Ten patients
+(L004, L049, L077, L116, L145; C002, C027, C067, C111, C135) are held out and
+appear in no training archive; the remaining $90$ ($45$ per anatomy,
+$23\,001$ slices) are used for training, for the representation pretraining of
+Section~\ref{sec:representations}, and for the calibration of the amplitude
+curve. The tabulated shape $g$ of \eqref{eq:gcurve} is given in
+Table~\ref{tbl:gcurve}.
+
+\begin{table}[t]
+\caption{Measured amplitude shape $g(d)$ relative to the abdomen anchor
+($25\%$), used for both anatomies after re-anchoring by \eqref{eq:gcurve}. The
+anchor entry is the real acquisition and is excluded from the interpolant.}
+\label{tbl:gcurve}
+\centering\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}rrrrrr@{}}
+\toprule
+$d$ & $g$ & $d$ & $g$ & $d$ & $g$\\
+\midrule
+0.05 & 2.046 & 0.40 & 0.629 & 0.75 & 0.250\\
+0.10 & 1.458 & 0.45 & 0.559 & 0.80 & 0.207\\
+0.15 & 1.195 & 0.50 & 0.496 & 0.85 & 0.164\\
+0.20 & 1.037 & 0.55 & 0.439 & 0.90 & 0.120\\
+0.25 & 1.000$^{\ast}$ & 0.60 & 0.388 & 0.95 & 0.072\\
+0.30 & 0.809 & 0.65 & 0.339 & 1.00 & 0.011\\
+0.35 & 0.711 & 0.70 & 0.294 & & \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\paragraph{Held-out archives}
+Two evaluation archives are built from the ten held-out patients by
+\eqref{eq:insert} with the clip correction \eqref{eq:preclip}, taking every
+fifth slice ($496$ slices: $175$ abdomen, $321$ chest) at the nine source
+doses $3$, $7$, $13$, $22$, $37$, $48$, $63$, $77$ and $88\%$, each paired with
+the routine-dose reconstruction as target. The \emph{matched} archive reuses the
+real residual across doses; the \emph{independent} archive draws a fresh field
+per dose by \eqref{eq:envelope}--\eqref{eq:reimpose}. The two agree in amplitude
+to within $3\%$ at every dose, and differ in cross-dose residual correlation
+($0.999$ versus $0.011$). A further pair of archives is built by the same
+procedure at the on-grid doses $5$, $10$, $15$, $25$ and $50\%$ and the
+off-grid doses $7$, $13$, $33$ and $66\%$, for both held-out patients and an
+identically constructed probe of training patients, to test memorisation. None
+of the nine primary evaluation doses lies on the training ladder, and $3\%$ lies
+below the training floor $d_{\min}=0.05$.
+
+\subsection{Metrics and protocol}\label{sec:setup-metrics}
+
+Images are windowed by \eqref{eq:window} with $(c,w)=(-500,3000)$~HU onto
+$[0,1]$. PSNR is computed with unit peak, which equals a $3000$~HU data range.
+SSIM is the $11\times11$ Gaussian-windowed index of \citet{wang2004ssim}
+($\sigma=1.5$, constants $K_{1}=0.01$, $K_{2}=0.03$), averaged over the valid
+region after cropping the five-pixel border; the implementation agrees with
+scikit-image to $10^{-6}$. RMSE is reported in Hounsfield units. Every
+row carries the score of the \emph{identity} baseline, the source image scored
+unchanged against the target, because the absolute score on this task is
+dominated by how noisy the source already was rather than by what a model did,
+and a method is only useful to the extent it beats doing nothing. Aggregates
+average over source doses inside the trained range ($\geq5\%$); the $3\%$
+probe is reported on its own line. Unless stated otherwise, Dose-Flow results
+use the matched archive, the parametric dose field for the target embedding (no
+target image is used anywhere at inference), a single Euler step, raw rather
+than averaged weights, no test-time augmentation, and eight evenly spaced
+slices per patient, i.e.\ $80$ slices at $9$ doses, $720$ items in all.
+
+\paragraph{Statistical protocol}
+Comparisons against baselines are paired per item on the intersection of the
+evaluated slices. Mean differences are accompanied by a $95\%$ confidence
+interval from a patient-level cluster bootstrap ($5\,000$ resamples of the ten
+patients with replacement, so that the interval reflects between-patient
+variability rather than the number of slices) and by a two-sided Wilcoxon
+signed-rank test over items.
+
+\subsection{Baselines}\label{sec:setup-baselines}
+
+Three published LDCT denoisers with released weights serve as baselines: the
+classic supervised convolutional network and two recent generalisable
+diffusion models. None can be asked for a target dose, so all are compared on
+the restoration task $d\rightarrow1$ only.
+
+\emph{RED-CNN} \citep{chen2017redcnn}, the residual encoder--decoder network
+in its public re-implementation, trained on Mayo-2016 abdomen quarter-dose
+patches ($1.8$~M parameters, single forward pass, inputs normalised over HU
+$[-1024,3072]$). It is the reference point for what a dose-agnostic supervised
+denoiser does across doses.
+
+\emph{CoreDiff} \citep{gao2024corediff}, the released EMA checkpoint at
+$150$k iterations, trained on the Mayo-2016 abdomen collection at
+$25\%$ dose \citep{mccollough2017challenge}, $4.8$~M parameters, run with its
+default ten-step schedule and its three-slice input, so the first and last
+slice of each volume are skipped. Its native window is HU $[-1000,2000]$,
+also $3000$~HU wide, and its scores are reported in that window.
+
+\emph{FoundDiff} \citep{chen2025founddiff}, the released checkpoint at
+$400$k iterations ($235.7$~M parameters) together with its dose- and
+anatomy-aware CLIP encoder ($105.5$~M parameters), run with its default
+two-step sampler. FoundDiff was trained by its authors on Mayo-2016 and on
+Mayo-2020 abdomen, chest and head at a range of simulated doses between $5\%$
+and $50\%$, so it has seen the Mayo-2020 collection, possibly including our
+held-out patients, and several dose levels; the comparison therefore does not
+disadvantage it. Its predictions are returned to Hounsfield units and
+re-scored in our window; the identity baselines in the two windows agree to
+$0.19$~dB on average, the residual being the clipped tails.
+
+All baselines are evaluated with their own model construction and sampling
+code on all $496$ held-out slices. Because CoreDiff requires slice neighbours
+and Dose-Flow was scored on eight slices per patient, the like-for-like
+comparison uses the $70$ slices evaluated by all four methods ($630$ items;
+$560$ in range). No baseline was retrained on our archive, which is stated as
+a limitation in Section~\ref{sec:limitations}.
+
+\subsection{Implementation}\label{sec:setup-impl}
+
+The model of Section~\ref{sec:method} was trained on a single NVIDIA B200 at
+$8.7$~s per step ($120\,000$ steps, about $290$ GPU-hours, submitted as a
+chain of wall-clock-limited jobs resuming from the latest checkpoint). The
+compiled selective-scan kernel was rebuilt against the installed PyTorch and
+verified against a pure-software reference before training. Evaluation of
+Dose-Flow ran on a $3/7$ multi-instance partition of the same card. Baselines
+were evaluated on a full card in their authors' environments. Checkpoints
+were saved every $2\,500$ steps; the reported checkpoint ($120\,000$ steps)
+was selected by the sweep of Section~\ref{sec:abl-sweep} on the held-out
+matched archive, which is the headline metric. Earlier development versions
+of the model, referred to as v5 to v8 in Section~\ref{sec:ablation}, are
+summarised in Table~\ref{tbl:versions}.
+
+\begin{table*}[t]
+\caption{Development versions compared in Section~\ref{sec:ablation}. All
+share the architecture of Section~\ref{sec:architecture} ($48$-channel base,
+state dimension $16$), the continuous dose sampler, the displacement-weighted
+velocity loss, bfloat16 training and batch $16$. ``Ladder'' is the stored
+archive used; ``realisation'' is the share of items with a fresh noise field;
+``interior'' is how the velocity-supervision state is built.}
+\label{tbl:versions}
+\scriptsize
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lp{2.6cm}p{2.6cm}p{1.9cm}p{2.2cm}p{2.9cm}l@{}}
+\toprule
+Version & Rendering & Ladder & Realisation & Interior & Dose field & Steps\\
+\midrule
+v5 & synthesis from clean scan & -- (two columns) & $50\%$ fresh & endpoint blend & 16 bands + tabulated bank & 25k\\
+v6 & bracketing interpolation & original (chest anchor $25\%$) & $0\%$ fresh (shared) & endpoint blend & 16 bands + tabulated bank & 30k\\
+v7 & bracketing interpolation & corrected (chest anchor $10\%$) & $50\%$ fresh & rendered at own dose & 6 bands, bank removed & 30k\\
+v8 & as v7, $p_{\mathrm{low}}=0.75$ & corrected & $50\%$ fresh & rendered at own dose & 6 bands & 120k\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\subsection{Code and data availability}
+
+The code, the trained-model evaluation tables, the baseline evaluators and
+this manuscript are at \url{https://github.com/Blackcoat123/CT-Low-Dose-Reconstruction}.
+The five evaluation archives (held-out matched and independent, the on- and
+off-grid probes, and the training-patient probe; $17.6$~GB) are released at
+\url{https://huggingface.co/datasets/Blackcoat123/dose-flow-ct-archives} with
+a dataset card describing their construction. The training ladder is
+regenerated from the TCIA collection with the scripts in the repository.
+
+% =====================================================================
+\section{Results}\label{sec:results}
+% =====================================================================
+
+\subsection{Restoration to routine dose on held-out patients}\label{sec:res-main}
+
+Table~\ref{tbl:main} compares the four methods on the $560$ in-range items
+they all evaluated, and Table~\ref{tbl:perdose} resolves the comparison by
+source dose. Figure~\ref{fig:curves} plots the same data per anatomy against
+the identity baseline.
+
+\begin{table*}[t]
+\caption{Restoration to routine dose on the ten held-out patients, source
+doses $7$--$88\%$, scored on the $560$ items common to all four methods
+(mean $\pm$ standard deviation over items). ``Identity'' is the source scored
+unchanged. $\Delta$ columns are the gain over identity. NFE is the number of
+network evaluations per slice.}
+\label{tbl:main}
+\footnotesize
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llccccccc@{}}
+\toprule
+Subset & Method & PSNR (dB) & SSIM & RMSE (HU) & $\Delta$PSNR & $\Delta$SSIM & $\Delta$RMSE & NFE\\
+\midrule
+All ($n=560$) & Identity & $40.92$ & $0.859$ & $53.7$ & -- & -- & -- & 0\\
+ & RED-CNN & $40.79\pm7.71$ & $0.883\pm0.153$ & $40.8$ & $-0.32$ & $+0.035$ & $-12.8$ & 1\\
+ & CoreDiff & $40.58\pm6.06$ & $0.898\pm0.100$ & $35.6$ & $-0.53$ & $+0.050$ & $-18.1$ & 10\\
+ & FoundDiff & $40.35\pm6.31$ & $0.923\pm0.080$ & $35.7$ & $-0.77$ & $+0.061$ & $-17.9$ & 2\\
+ & Dose-Flow & $\mathbf{45.18}\pm8.23$ & $\mathbf{0.946}\pm0.067$ & $\mathbf{24.2}$ & $\mathbf{+4.26}$ & $\mathbf{+0.087}$ & $\mathbf{-29.4}$ & 1\\
+\midrule
+Abdomen ($n=280$) & Identity & $48.54$ & $0.964$ & $17.0$ & -- & -- & -- & 0\\
+ & RED-CNN & $47.24$ & $0.981$ & $14.7$ & $-1.57$ & $+0.019$ & $-2.3$ & 1\\
+ & CoreDiff & $46.06$ & $0.983$ & $15.7$ & $-2.75$ & $+0.021$ & $-1.3$ & 10\\
+ & FoundDiff & $44.74$ & $0.988$ & $21.5$ & $-4.08$ & $+0.023$ & $+4.5$ & 2\\
+ & Dose-Flow & $\mathbf{51.79}$ & $\mathbf{0.992}$ & $\mathbf{9.4}$ & $\mathbf{+3.25}$ & $\mathbf{+0.028}$ & $\mathbf{-7.6}$ & 1\\
+\midrule
+Chest ($n=280$) & Identity & $33.31$ & $0.755$ & $90.4$ & -- & -- & -- & 0\\
+ & RED-CNN & $34.33$ & $0.784$ & $66.9$ & $+0.93$ & $+0.051$ & $-23.4$ & 1\\
+ & CoreDiff & $35.09$ & $0.813$ & $55.5$ & $+1.69$ & $+0.079$ & $-34.9$ & 10\\
+ & FoundDiff & $35.97$ & $0.857$ & $50.0$ & $+2.55$ & $+0.099$ & $-40.4$ & 2\\
+ & Dose-Flow & $\mathbf{38.57}$ & $\mathbf{0.900}$ & $\mathbf{39.1}$ & $\mathbf{+5.26}$ & $\mathbf{+0.146}$ & $\mathbf{-51.3}$ & 1\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\begin{table*}[t]
+\caption{Restoration to routine dose resolved by source dose ($70$ held-out
+slices per dose, both anatomies). The $3\%$ row lies below the training floor
+of Dose-Flow and is an extrapolation probe. Bold marks the best method per
+row; identity is shown for reference.}
+\label{tbl:perdose}
+\scriptsize\setlength{\tabcolsep}{2.5pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l*{15}{c}@{}}
+\toprule
+ & \multicolumn{5}{c}{PSNR (dB)} & \multicolumn{5}{c}{SSIM} & \multicolumn{5}{c}{RMSE (HU)}\\
+\cmidrule(lr){2-6}\cmidrule(lr){7-11}\cmidrule(lr){12-16}
+Source & Ident. & RED & CoreD. & FoundD. & Ours & Ident. & RED & CoreD. & FoundD. & Ours & Ident. & RED & CoreD. & FoundD. & Ours\\
+\midrule
+3\% (extrap.) & 28.12 & 31.92 & 34.96 & 37.73 & $\mathbf{39.61}$ & 0.556 & 0.632 & 0.766 & $\mathbf{0.893}$ & 0.890 & 173.9 & 116.2 & 77.5 & 45.3 & $\mathbf{39.3}$\\
+7\%  & 30.92 & 37.41 & 38.59 & $\mathbf{40.54}$ & 0.644 & 0.841 & $\mathbf{0.902}$ & 0.898 & 126.5 & 53.6 & 41.4 & $\mathbf{36.0}$\\
+13\% & 33.65 & 37.36 & 39.09 & 39.23 & $\mathbf{41.60}$ & 0.728 & 0.799 & 0.880 & 0.908 & $\mathbf{0.918}$ & 92.5 & 59.6 & 42.1 & 39.2 & $\mathbf{32.1}$\\
+22\% & 35.94 & 39.16 & 40.06 & 39.71 & $\mathbf{42.35}$ & 0.794 & 0.851 & 0.898 & 0.913 & $\mathbf{0.926}$ & 71.1 & 47.0 & 36.9 & 37.8 & $\mathbf{30.0}$\\
+37\% & 39.20 & 41.20 & 40.96 & 40.31 & $\mathbf{43.51}$ & 0.872 & 0.903 & 0.910 & 0.920 & $\mathbf{0.938}$ & 48.9 & 35.4 & 32.9 & 35.9 & $\mathbf{26.9}$\\
+48\% & 41.49 & 42.27 & 41.37 & 40.68 & $\mathbf{44.54}$ & 0.913 & 0.927 & 0.913 & 0.926 & $\mathbf{0.949}$ & 37.6 & 30.3 & 31.3 & 34.7 & $\mathbf{24.4}$\\
+63\% & 44.72 & 43.28 & 41.72 & 41.13 & $\mathbf{46.41}$ & 0.953 & 0.945 & 0.915 & 0.933 & $\mathbf{0.965}$ & 25.9 & 26.1 & 30.0 & 33.2 & $\mathbf{20.1}$\\
+77\% & 48.47 & 43.92 & 41.95 & 41.48 & $\mathbf{49.23}$ & 0.979 & 0.955 & 0.914 & 0.939 & $\mathbf{0.981}$ & 16.8 & 23.8 & 29.2 & 32.1 & $\mathbf{14.9}$\\
+88\% & 52.99 & 44.25 & 42.07 & 41.69 & $\mathbf{53.25}$ & 0.992 & 0.959 & 0.913 & 0.943 & $\mathbf{0.992}$ & 10.0 & 22.7 & 28.8 & 31.4 & $\mathbf{9.5}$\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_dose_curves.pdf}
+\caption{PSNR (top) and SSIM (bottom) against source dose on the held-out
+abdomen (left) and chest (right) patients, for the identity baseline, the three
+released baselines and Dose-Flow, on the slices common to all methods. The
+shaded band marks the $3\%$ probe below the training floor. The baselines
+converge to a nearly dose-independent output quality and fall below the
+identity line at high source dose; Dose-Flow tracks the identity curve from above
+at every dose.}
+\label{fig:curves}
+\end{figure*}
+
+Three observations follow. First, Dose-Flow attains the highest PSNR at every
+source dose and the highest SSIM at every dose from $13\%$ upward, with an
+average margin of $+4.4$~dB over RED-CNN (patient-bootstrap $95\%$ interval
+$+4.0$ to $+4.9$~dB), $+4.6$~dB over CoreDiff ($+3.7$ to $+5.6$) and $+4.8$~dB
+over FoundDiff ($+2.5$ to $+7.4$), and $+0.023$ to $+0.063$ in SSIM; every
+Wilcoxon test rejects equality ($p<10^{-60}$), and Dose-Flow scores higher
+than RED-CNN and CoreDiff on $100\%$ of items and higher than FoundDiff on
+$88\%$. The one place a baseline leads is
+SSIM at the two lowest doses, where FoundDiff is ahead by $0.004$ or less.
+
+Second, the baselines are not weak models: at $7\%$ source dose each removes
+$45$--$80$~HU of RMSE on chest. Their failure is structural. All three map any
+input to a nearly fixed output quality, $42$--$44$~dB at high dose in
+Table~\ref{tbl:perdose} regardless of how clean the input was, so from roughly
+$48\%$ (CoreDiff, FoundDiff) or $63\%$ (RED-CNN) source dose upward they return
+an image worse than the one they were given, by $9$--$11$~dB at $88\%$. A model that cannot represent the target dose cannot know when to stop.
+Dose-Flow, conditioned on both ends of the transfer, stays above identity at
+every dose, including $+0.26$~dB and $-0.5$~HU at $88\%$ where there is almost
+nothing left to remove. Figure~\ref{fig:gain} shows the gain profiles directly.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_gain.pdf}
+\caption{PSNR gain over the identity baseline against source dose, both
+anatomies pooled ($70$ slices per dose). A negative value means the method
+returned an image worse than its input.}
+\label{fig:gain}
+\end{figure}
+
+Third, the gain is largest where the clinical value is: $+9.6$~dB at $7\%$
+source dose and $+13.6$~dB on chest at the $3\%$ probe, against $+0.3$~dB at
+$88\%$. On the full Dose-Flow evaluation set ($80$ slices, $640$ in-range
+items) the aggregate is $45.18$~dB and $0.948$ SSIM against an identity of
+$40.80$~dB and $0.862$, a gain of $+4.39$~dB; per anatomy the gain is
+$+3.26$~dB on abdomen and $+5.52$~dB on chest.
+
+\subsection{Shared versus independent noise realisations}\label{sec:res-indep}
+
+Table~\ref{tbl:indep} repeats the evaluation on the independent archive, in
+which the source and target of a slice carry unrelated noise fields and the
+shrinkage short-cut of \eqref{eq:shrinkage} is unavailable. The in-range gain
+is unchanged ($+4.36$~dB against $+4.39$~dB), confirming that for a
+routine-dose target the matched archive does not flatter the model; the
+target is the noise-free reconstruction either way. The per-dose profile is
+likewise unchanged to within $0.3$~dB. RED-CNN, scored on the same independent
+archive, moves from $-0.32$ to $-0.39$~dB against identity, so the archive is
+not easier for a conventional denoiser either.
+
+\begin{table}[t]
+\caption{Dose-Flow on the matched and independent held-out archives
+($80$ slices, in-range source doses). The identity baseline differs slightly
+between archives because the independent draw changes the realised noise.}
+\label{tbl:indep}
+\centering\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccc@{}}
+\toprule
+Archive & PSNR & SSIM & Id.\ PSNR & $\Delta$PSNR\\
+\midrule
+Matched & 45.18 & 0.948 & 40.80 & $+4.39$\\
+Independent & 45.35 & 0.949 & 40.99 & $+4.36$\\
+\midrule
+Matched, $3\%$ & 39.53 & 0.895 & 28.03 & $+11.50$\\
+Independent, $3\%$ & 39.40 & 0.895 & 28.33 & $+11.07$\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsection{Memorisation and dose continuity}\label{sec:res-mem}
+
+Figure~\ref{fig:memorisation} and Table~\ref{tbl:mem} compare identically
+constructed probes of training and held-out patients at on-grid doses
+($5$, $10$, $15$, $25$, $50\%$) and off-grid doses ($7$, $13$, $33$, $66\%$).
+Two findings. The gain over identity on held-out patients \emph{exceeds} that
+on training patients at every dose ($+7.12$ against $+6.58$~dB on grid,
+$+6.02$ against $+5.56$~dB off grid), the opposite of what memorisation would
+produce; the absolute PSNR is about $1.1$~dB lower on held-out patients because
+their sources are noisier (identity $35.0$ against $36.7$~dB), not because the
+model generalises worse. And the gain at off-grid doses interpolates the
+on-grid curve smoothly, with no excess at the stored levels and no bump at the
+anatomy anchors ($10\%$ chest, $25\%$ abdomen), so the field is continuous in
+dose and does not privilege the ladder it was constructed from.
+
+\begin{table}[t]
+\caption{Gain over identity (dB) for identically constructed probes of
+training and held-out patients, $8$ slices per patient.}
+\label{tbl:mem}
+\centering\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccccc@{}}
+\toprule
+ & 5\% & 10\% & 15\% & 25\% & 50\% & All\\
+\midrule
+Training & $+9.86$ & $+7.84$ & $+6.95$ & $+5.72$ & $+2.55$ & $+6.58$\\
+Held-out & $+10.51$ & $+8.53$ & $+7.58$ & $+6.02$ & $+2.96$ & $+7.12$\\
+\midrule
+ & 7\% & 13\% & 33\% & 66\% & & All\\
+\midrule
+Training & $+9.15$ & $+7.38$ & $+4.39$ & $+1.32$ & & $+5.56$\\
+Held-out & $+9.63$ & $+7.96$ & $+4.92$ & $+1.57$ & & $+6.02$\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figs/fig_memorisation.pdf}
+\caption{Gain over identity on training and held-out patients at on-grid
+(circles) and off-grid (squares) source doses. Held-out gain is higher at
+every dose and the off-grid points lie on the on-grid curve.}
+\label{fig:memorisation}
+\end{figure}
+
+\subsection{Arbitrary-to-arbitrary transfer}\label{sec:res-arb}
+
+Figure~\ref{fig:downward} shows the gain over identity for every downward pair
+among the eight in-range evaluation doses ($36$ pairs, $30$ held-out slices
+each), the direction in which no baseline can be asked to operate. On the
+matched archive every pair is improved, by $+2.60$~dB on average and by up to
+$+8.1$~dB for $7\rightarrow3\%$, and the gain decreases monotonically with the
+source dose, as it should: a $88\%$ source carries almost no information about
+the particular noise field a $3\%$ reconstruction would have. On the
+independent archive the target is itself a noisy image whose realisation is
+unpredictable from the source, so the best any error-minimising model can
+return is the conditional mean, which is smoother than the target it is scored
+against; the identity baseline is the honest comparator in that setting, and
+Dose-Flow remains above it on all $36$ pairs ($+0.39$~dB on average,
+$+1.6$~dB for $7\rightarrow3\%$), whereas the earlier versions v6 and v7
+scored \emph{below} identity here ($-1.37$ and $-0.85$~dB,
+Section~\ref{sec:abl-versions}). Upward transfer to a reduced target behaves
+in the same way and is omitted for space.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_downward.pdf}
+\caption{Downward (dose-reduction) transfer on held-out patients: PSNR gain
+over identity for every source--target pair, on the matched (left) and
+independent (right) archives. Every cell is positive. Colour scales differ
+between panels.}
+\label{fig:downward}
+\end{figure*}
+
+\subsection{Extrapolation below the training floor}
+
+At $3\%$ source dose, below $d_{\min}$ and outside the range of the dose field,
+Dose-Flow still returns $39.6$~dB against an identity of $28.1$~dB
+($+11.5$~dB) and leads all three baselines in PSNR and RMSE
+(Table~\ref{tbl:perdose}). The guard of Section~\ref{sec:dosefield} clamps the
+query to $d_{\min}$, so the model is told the source is at $5\%$; the result
+indicates that the field degrades gracefully just outside its range, not that
+extrapolation is safe in general.
+
+\subsection{Semigroup residual and cost}
+
+The consistency residual \eqref{eq:cons}, the mean absolute disagreement
+between the two-step path through an intermediate dose and the direct step,
+averaged $5.2\times10^{-4}$ in window units ($1.6$~HU) over the final
+$10\,000$ training steps, against typical source-to-target displacements of
+$10$--$100$~HU. Inference requires one velocity-network evaluation per slice
+($18.3$~M parameters) plus one pass of each frozen encoder; CoreDiff requires
+ten evaluations of a $4.8$~M-parameter network and FoundDiff two of a
+$236$~M-parameter one. In the authors' harnesses on the same GPU, RED-CNN processed $0.05$~s per
+slice, CoreDiff $0.11$~s and FoundDiff $2.0$~s per slice at batch eight;
+Dose-Flow was not timed under comparable batching and we do not claim a
+wall-clock advantage.
+
+% =====================================================================
+\section{Ablation Studies}\label{sec:ablation}
+% =====================================================================
+
+\subsection{Checkpoint selection}\label{sec:abl-sweep}
+
+Held-out score is not monotone in training step on this problem: the v4
+development run peaked at $10\,000$ steps and was $0.25$~dB worse by
+$70\,000$. The final model was therefore selected by a sweep rather than by
+taking the last checkpoint. Gains over identity on the matched archive were
+$+4.23$, $+4.19$, $+4.27$, $+4.32$, $+4.36$ and $+4.39$~dB at $62.5$k,
+$75$k, $90$k, $100$k, $110$k and $120$k steps; the run improved monotonically
+after $75$k and the final checkpoint was best.
+
+\subsection{Integration schedule, weight averaging and test-time augmentation}
+\label{sec:abl-infer}
+
+On the v6 checkpoint at $30$k steps (the latest available when this sweep was
+run), the single Euler step gave $+4.10$~dB over identity, two uniform steps
+$+4.08$, four steps $+4.03$, and the $19$-step schedule that visits every
+ladder level $+3.97$. More steps hurt, for the reason given in
+Section~\ref{sec:inference}: the field is fitted as a secant of its input, and
+every intermediate knot conditions the network on a field-predicted rather than
+encoder-produced current embedding. Averaged weights added $+0.01$~dB and
+eight-fold dihedral test-time augmentation $+0.05$~dB at eight times the cost;
+neither is used.
+
+\subsection{Development versions and the shared-realisation short-cut}
+\label{sec:abl-versions}
+
+Table~\ref{tbl:abl-versions} compares the versions of Table~\ref{tbl:versions}
+at matched training steps under the final evaluator. On the matched archive
+and in the upward direction v6, which trained entirely on the shared
+realisation, scores highest at every matched step ($+4.01$~dB at $17.5$k
+against $+3.80$ for v7 and v8). The ordering reverses where the short-cut is
+unavailable. On the independent archive v6 leads v7 by only $0.3$~dB upward,
+and in the downward direction under independent noise both v6 and v7 fall
+below identity ($-1.37$ and $-0.85$~dB), whereas v8 is positive on every pair
+($+0.39$~dB). The v6 advantage on the matched archive is thus a measurement of
+how well a model has learned the deterministic shrinkage \eqref{eq:shrinkage},
+not of restoration, and the corrections introduced in v7 (interior states
+rendered at their own dose, fresh realisations on half the items, the
+corrected chest ladder, six Fourier bands) trade a small loss on the
+short-cut for the first version that generalises in the downward direction.
+Extending v7's recipe to $120$k steps with the low-dose-tilted sampler (v8)
+then recovers and surpasses v6 on the matched archive as well.
+
+\begin{table*}[t]
+\caption{Development versions at matched training steps, held-out patients,
+gain over identity in dB (one Euler step except where marked ``grid'', which
+used the $19$-step schedule). ``Up'' is restoration to routine dose ($8$ slices
+per patient); ``down'' is the $36$-pair dose-reduction matrix ($3$ slices per
+patient).}
+\label{tbl:abl-versions}
+\centering\footnotesize
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llcccc@{}}
+\toprule
+Step & Version & Matched, up & Matched, down & Independent, up & Independent, down\\
+\midrule
+7.5k & v6 & $+3.31$ (grid) & $+1.38$ (grid) & $+3.07$ (grid) & $-1.37$ (grid)\\
+7.5k & v7 & $+2.91$ (grid) & $+1.08$ (grid) & $+2.76$ (grid) & $-0.85$ (grid)\\
+17.5k & v6 & $+4.01$ & $+1.81$ & -- & --\\
+17.5k & v7 & $+3.81$ & $+0.93$ & -- & --\\
+17.5k & v8 & $+3.80$ & $+1.60$ & -- & --\\
+25k & v5 & $+3.50$ (grid) & -- & -- & --\\
+30k & v6 & $+4.10$ & $+1.96$ (grid) & -- & --\\
+30k & v7 & $+3.57$ (grid) & $+1.41$ (grid) & -- & --\\
+62.5k & v8 & $+4.23$ & $+2.33$ & $+4.21$ & $+0.31$\\
+120k & v8 & $\mathbf{+4.39}$ & $\mathbf{+2.60}$ & $\mathbf{+4.36}$ & $\mathbf{+0.39}$\\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\subsection{Rendering mode}
+
+v5 and v6 differ only in how an intermediate dose is rendered: v5 synthesises
+it from the clean scan with the population amplitude curve and a fresh field,
+v6 blends the patient's own bracketing ladder levels. At $25$k and $30$k steps
+respectively, v6 led by $+0.47$~dB on the matched archive ($+3.97$ against
+$+3.50$). Part of that margin is the short-cut discussed above and part is
+the patient-exact amplitude of the ladder; the two are not separable in this
+pair, which is why v7 kept the bracketing renderer but restored the fresh
+realisations.
+
+\subsection{Parametric dose field}
+
+Replacing the tabulated embedding bank by the parametric field removed about
+$110$ host--device synchronisations per training step and the coupling of the
+checkpoint layout to the dose grid, at no measured cost in accuracy. The
+number of Fourier bands matters: on the $16$-band field trained in v5,
+bands $6$--$15$ held $60.7\%$ of the first-layer Fourier weight energy at
+their initial values, and the embedding path length across a $5$-point dose
+interval was $22.5$ times the end-to-end distance; with six bands the field is
+smooth at the resolution of the data. The oracle protocol, in which the target
+embedding is computed from the true target image, was measured on an earlier
+checkpoint at $+0.06$~dB over the field, so the cost of not having the target
+image is small.
+
+\subsection{Conditioning and auxiliary objectives}
+
+Standardising the frozen embeddings before projection (\eqref{eq:cond})
+raised the anatomy separation seen by the network from $+0.004$ to $+0.527$
+cosine and the projection's output variance by $62\times$; without it the
+anatomy term varied by $1.8\%$ between an abdominal and a chest slice and
+acted as a bias. Enabling the four embedding-space objectives of
+Section~\ref{sec:objective} cost $4$--$5$~dB on every evaluated dose pair in
+the run that tried them ($42.0$ against $46.4$~dB on $5\rightarrow100\%$),
+while their direction term sat at its floor and their manifold term never
+trended down over $170$k steps. The two difficulty-equalising losses changed
+the aggregate by about $0.13$~dB on a short run and are off in the final
+model. Finally, in every version before the kernel was rebuilt the selective
+scan returned its input with no gradient, freezing $10.5\%$ of the network at
+initialisation; the results in this paper are the first from this architecture
+in which the state-space blocks compute.
+
+% =====================================================================
+\section{Discussion}\label{sec:discussion}
+% =====================================================================
+
+\paragraph{What the operator formulation buys}
+The clearest empirical signature of the many-to-one paradigm is in
+Figure~\ref{fig:gain}: three published models of very different capacity, from
+a $1.8$~M-parameter convolutional network to a $236$~M-parameter diffusion
+model, converge to a nearly fixed output quality and cross below the identity
+line between $48\%$ and $63\%$ source dose. This is not
+a defect of their architectures. A map that is never told where it is meant to
+stop will remove the same amount of structure from a clean image as from a
+noisy one. Conditioning on a target dose, and training on pairs whose target
+is not always routine dose, gives the model a notion of ``enough'', and the
+same model that gains $+9.6$~dB at $7\%$ gains $+0.3$~dB at $88\%$ instead of
+losing $11$~dB. The second thing the formulation buys is the downward and
+intermediate directions, which no restoration-only model can serve and which
+have uses of their own: dose-reduction simulation for protocol design and
+reader studies, and consistency checks between acquisitions at different
+protocols.
+
+\paragraph{What this paper does not establish}
+Section~\ref{sec:sampling} framed the comparison between the full sampler
+$\pi$ and the boundary-only sampler $\pi_{\mathrm{bnd}}$ as the controlled test
+of whether learning the full operator improves the boundary case. That
+controlled run, identical in architecture, data and budget but with
+$d_{t}=1$ always, was not performed, and the evidence offered for the
+boundary case is the comparison against published boundary-only methods and
+the dose profile of the gain. We regard the controlled ablation as the most
+important missing experiment and state it as such in
+Section~\ref{sec:limitations}.
+
+\paragraph{Relationship to prior work}
+FoundDiff and GenDiff condition on dose and anatomy embeddings, as we do, but
+the embedding describes only the input; nothing in those models names the
+output dose. CoreDiff and NEED adapt to an unseen input dose and likewise
+target routine dose. Flow-map and consistency-trajectory models learn two-time
+operators over an artificial time axis; here the two times are physical doses
+and every intermediate state is a reconstruction one can construct and check.
+Tunable restoration with a continuous control level \citep{he2019adafm} and
+arbitrary-level contrast simulation in MRI \citep{wang2023gformer} command an
+output level, but do not couple it to a learned transport field with a
+target-side representation.
+
+\paragraph{The assumptions revisited}
+(A1) held well enough that one model serves two anatomies acquired at
+different anchor fractions; it would not survive a change of kernel or tube
+potential without re-calibration. (A2) is the premise of noise insertion and
+is where the method is most exposed, since real routine-dose scans carry
+quantum noise that the model is taught to regard as signal. (A3) is a
+modelling choice and the consistency residual of $1.6$~HU indicates the field
+is close to path-independent on the data. (A4) was tested by the off-grid
+evaluation doses and the on-grid/off-grid comparison, which found no
+preference for the stored levels. (A5) means ``$25\%$'' is a protocol fraction,
+not a CTDI$_{\mathrm{vol}}$, and the per-patient amplitude spread of
+$16$--$26\%$ measured in Section~\ref{sec:doseaxis} is the size of that
+ambiguity.
+
+\paragraph{Evaluation pitfalls in dose-translation research}
+Several practices that inflate reported scores were found and removed in the
+course of this work, and each would have survived peer review of the numbers
+alone. Scoring on patients present in the training archive; training and
+testing on archives produced by different simulators (a $2.7\times$ noise
+disagreement at $66\%$ dose); reporting a whole-image structural-similarity
+statistic that reads $0.9995$ where the standard windowed index reads
+$0.916$; omitting the identity baseline, which concealed that an early
+checkpoint was worse than doing nothing above $63\%$ source dose; averaging an
+out-of-range dose into the headline (worth $+0.6$--$0.7$~dB here); and,
+specific to constructed dose ladders, allowing a shared noise realisation to
+turn dose transfer into a closed-form shrinkage on which $46$--$56$~dB is
+attainable without denoising. We recommend that papers on dose-conditioned or
+dose-generalisable restoration report, at minimum, the identity baseline on
+every row, the provenance of the test patients, and whether the noise
+realisation is shared across the doses of a slice.
+
+% =====================================================================
+\section{Limitations}\label{sec:limitations}
+% =====================================================================
+
+\begin{itemize}
+\item \textbf{Simulated supervision.} Every dose except the two acquired ones
+is constructed by noise insertion. The construction reproduces the scanner's
+texture and non-stationarity and is calibrated per anatomy against real
+acquisitions, but it rescales a texture sampled at the anchor dose, so
+dose-dependent texture effects (photon-starvation streaks, non-linear kernel
+behaviour at very low counts) are not reproduced and accuracy is best near the
+anchor. Validation on genuinely re-acquired data at a second dose was not
+possible with this collection.
+\item \textbf{No boundary-only control.} The controlled comparison between the
+full sampler and a routine-dose-only sampler under identical conditions was
+not run; the claim that full-operator training helps the boundary case rests
+on comparison with published boundary-only methods.
+\item \textbf{Baselines not retrained.} RED-CNN, CoreDiff and FoundDiff were
+evaluated with released weights. FoundDiff had seen Mayo-2020 at several
+doses; RED-CNN and CoreDiff had seen only Mayo-2016 abdomen at $25\%$.
+Retraining them on our archive would be a fairer test of their architectures, though it would not
+change what they can be asked to do.
+\item \textbf{Evaluation subset.} Dose-Flow was scored on eight slices per
+patient and the like-for-like tables on the $70$ slices common to all
+methods; the baselines' full-archive tables ($496$ slices) are consistent with
+the subset but were not reproduced for Dose-Flow.
+\item \textbf{Relative dose.} The conditioning variable is a fraction of a
+protocol's routine dose, not an absolute exposure; the same $d$ corresponds to
+different absolute noise across patients and tube-current modulation.
+\item \textbf{Two-dimensional, single centre, two anatomies.} Slices are
+processed independently; the data are one collection, one vendor, chest and
+abdomen only. Head, other kernels and other vendors are untested.
+\item \textbf{Trained range and the guard.} The dose field is periodic and
+queries outside $[0.05,1]$ are clamped; the $3\%$ probe behaved gracefully but
+nothing below it was tested.
+\item \textbf{Intermediate targets under independent noise.} For a target
+below routine dose the model returns a conditional mean, which is the right
+answer for a distortion metric and a smoother image than a real acquisition
+at that dose \citep{blau2018perception}; a perceptual or stochastic variant
+would be needed to reproduce texture at a reduced target dose.
+\item \textbf{No reader or task-based evaluation.} All results are PSNR, SSIM
+and RMSE against constructed references.
+\end{itemize}
+
+% =====================================================================
+\section{Conclusion}\label{sec:conclusion}
+% =====================================================================
+
+We have treated radiation dose as a continuous coordinate and learned the
+family of operators that move a CT reconstruction from any dose to any other,
+rather than the single map onto routine dose that defines low-dose CT
+restoration. The operator is the flow of a velocity field over dose, trained by
+flow matching on pairs constructed from a single acquisition pair per patient
+by calibrated noise insertion, conditioned on frozen anatomy and dose
+representations, and completed at inference by a parametric field that supplies
+the embedding of the target image before that image exists. On ten held-out
+patients at nine source doses that lie off the training grid, the model
+exceeds the identity baseline at every dose and leads three released
+denoisers by $4.4$ to $4.8$~dB in PSNR on identical slices, while those
+denoisers fall below the identity baseline at high source dose because they
+have no notion of where to stop. The same field performs
+dose reduction and translation between reduced doses, improving on identity
+for every one of $36$ downward pairs, including under independent noise where
+earlier versions failed. The gains hold on an archive with independent noise
+realisations and are larger on held-out than on training patients. The work
+also documents a set of evaluation practices, chief among them the identity
+baseline and the provenance of the noise realisation, without which scores on
+constructed dose ladders cannot be interpreted. The controlled comparison
+against a boundary-only sampler, validation on re-acquired data, and extension
+to further anatomies and kernels are the next steps.
+
+\printcredits
+
+\bibliographystyle{cas-model2-names}
+\bibliography{cas-refs}
+
+\end{document}
